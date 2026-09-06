@@ -23,8 +23,8 @@ export function verifyResendWebhook(rawBody: string, headers: SvixHeaders, secre
 
   const wh = new Webhook(secret);
   try {
-    const payload = wh.verify(rawBody, headers);
-    return { valid: true, payload };
+    wh.verify(rawBody, headers);
+    return { valid: true, payload: JSON.parse(rawBody) };
   } catch {
     return { valid: false, reason: "signature_mismatch" };
   }

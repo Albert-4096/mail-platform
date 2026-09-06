@@ -20,6 +20,21 @@ describe("verifyResendWebhook", () => {
     expect(result.valid).toBe(true);
   });
 
+  it("returns the verified payload as parsed JSON", () => {
+    const wh = new Webhook(secret);
+    const payload = JSON.stringify({ type: "email.received", data: { message_id: "<a@example.com>" } });
+    const id = "msg_test";
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const signature = wh.sign(id, new Date(Number(timestamp) * 1000), payload);
+
+    const result = verifyResendWebhook(
+      payload,
+      { "svix-id": id, "svix-timestamp": timestamp, "svix-signature": signature },
+      secret,
+    );
+    expect(result.payload).toEqual({ type: "email.received", data: { message_id: "<a@example.com>" } });
+  });
+
   it("rejects a payload with a tampered signature", () => {
     const result = verifyResendWebhook(
       JSON.stringify({ type: "email.received" }),
