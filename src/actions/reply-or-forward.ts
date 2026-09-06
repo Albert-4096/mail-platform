@@ -80,7 +80,7 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     references = replyHeaders.references;
     to = [parent.replyTo ?? parent.fromAddress];
     if (parsed.mode === "reply-all") {
-      cc = [...parent.toAddresses, ...parent.ccAddresses].filter((a) => a !== parsed.fromAddress);
+      cc = [...new Set([...parent.toAddresses, ...parent.ccAddresses])].filter((a) => a !== parsed.fromAddress);
     }
   }
 

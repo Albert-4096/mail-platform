@@ -65,6 +65,37 @@ describe("replyOrForward", () => {
     );
   });
 
+  it("reply-all cc's the parent's to/cc lists, excluding the sender and de-duplicating", async () => {
+    const [thread] = await db.insert(threads).values({ subject: "Group thread" }).returning();
+    const [parent] = await db.insert(messages).values({
+      threadId: thread!.id,
+      direction: "inbound",
+      fromAddress: "friend@example.com",
+      // "me@m.a1024.dev" (the sender doing the replying) and "shared@example.com" (present
+      // on both lists) exercise the exclusion and de-duplication behavior in one case.
+      toAddresses: ["me@m.a1024.dev", "other@example.com", "shared@example.com"],
+      ccAddresses: ["cc-only@example.com", "shared@example.com"],
+      subject: "Group thread",
+      bodyHtml: "<p>Hi all</p>",
+      bodyText: "Hi all",
+      snippet: "Hi all",
+      status: "received",
+      messageIdHeader: "<group-parent@example.com>",
+    }).returning();
+
+    await replyOrForward({
+      parentMessageId: parent!.id,
+      mode: "reply-all",
+      fromAddress: "me@m.a1024.dev",
+      fromDomain: "m.a1024.dev",
+      bodyHtml: "<p>Reply all</p>",
+      bodyText: "Reply all",
+    });
+
+    const call = sendEmailWithRetryMock.mock.calls[0]![0];
+    expect(call.cc).toEqual(["other@example.com", "shared@example.com", "cc-only@example.com"]);
+  });
+
   it("forward starts a new thread with no In-Reply-To/References", async () => {
     const result = await replyOrForward({
       parentMessageId: parentId,
