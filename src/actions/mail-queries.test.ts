@@ -1,0 +1,151 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("@/lib/auth", () => ({
+  auth: { api: { getSession: vi.fn() } },
+}));
+vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
+
+import { auth } from "@/lib/auth";
+import { getAddresses, getLabels, getThreadsForLabel, getThreadWithMessages } from "./mail-queries";
+import { db } from "@/db/client";
+import { domains, addresses, labels, threads, messages, messageLabels } from "@/db/schema";
+
+describe("mail-queries", () => {
+  beforeEach(async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin" } } as never);
+
+    // Clear in FK-dependency order so re-running this suite against the shared dev
+    // Postgres instance doesn't hit unique constraints (messageIdHeader, hostname).
+    await db.delete(threads); // cascades messages, which cascades messageLabels
+    await db.delete(labels);
+    await db.delete(domains); // cascades addresses
+  });
+
+  describe("getAddresses", () => {
+    it("returns every address joined with its domain's hostname", async () => {
+      const [domain] = await db.insert(domains).values({ hostname: "m.a1024.dev", displayName: "Test" }).returning();
+      const [a1] = await db.insert(addresses).values({
+        domainId: domain!.id, localPart: "hello", displayName: "Hello", isDefault: true,
+      }).returning();
+      const [a2] = await db.insert(addresses).values({
+        domainId: domain!.id, localPart: "sales", displayName: "Sales", isDefault: false,
+      }).returning();
+
+      const result = await getAddresses();
+
+      expect(result).toHaveLength(2);
+      expect(result).toEqual(expect.arrayContaining([
+        { id: a1!.id, localPart: "hello", hostname: "m.a1024.dev", displayName: "Hello", isDefault: true },
+        { id: a2!.id, localPart: "sales", hostname: "m.a1024.dev", displayName: "Sales", isDefault: false },
+      ]));
+    });
+
+    it("rejects when there is no session", async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      await expect(getAddresses()).rejects.toThrow("unauthorized");
+    });
+  });
+
+  describe("getLabels", () => {
+    it("returns every label", async () => {
+      const [inbox] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      const [work] = await db.insert(labels).values({ name: "Work", isSystem: false }).returning();
+
+      const result = await getLabels();
+
+      expect(result).toEqual(expect.arrayContaining([
+        { id: inbox!.id, name: "Inbox", isSystem: true },
+        { id: work!.id, name: "Work", isSystem: false },
+      ]));
+    });
+
+    it("rejects when there is no session", async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      await expect(getLabels()).rejects.toThrow("unauthorized");
+    });
+  });
+
+  describe("getThreadsForLabel", () => {
+    it("returns only threads carrying the label, with snippet from the most recent message and isUnread set", async () => {
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      const [otherLabel] = await db.insert(labels).values({ name: "Archive", isSystem: true }).returning();
+
+      const [thread] = await db.insert(threads).values({ subject: "Hello" }).returning();
+      await db.insert(messages).values({
+        threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: [], ccAddresses: [], subject: "Hello", bodyHtml: "", bodyText: "First",
+        snippet: "First", status: "received", messageIdHeader: "<older@example.com>", isRead: true,
+      });
+      const [newer] = await db.insert(messages).values({
+        threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: [], ccAddresses: [], subject: "Hello", bodyHtml: "", bodyText: "Second",
+        snippet: "Second", status: "received", messageIdHeader: "<newer@example.com>", isRead: false,
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: newer!.id, labelId: label!.id });
+
+      // A thread carrying only a different label must not show up in this label's list.
+      const [otherThread] = await db.insert(threads).values({ subject: "Not this one" }).returning();
+      const [otherMsg] = await db.insert(messages).values({
+        threadId: otherThread!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: [], ccAddresses: [], subject: "Not this one", bodyHtml: "", bodyText: "X",
+        snippet: "X", status: "received", messageIdHeader: "<other@example.com>",
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: otherMsg!.id, labelId: otherLabel!.id });
+
+      const result = await getThreadsForLabel(label!.id);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        id: thread!.id,
+        subject: "Hello",
+        snippet: "Second",
+        isUnread: true,
+      });
+      expect(typeof result[0]!.lastMessageAt).toBe("string");
+    });
+
+    it("rejects a non-uuid labelId", async () => {
+      await expect(getThreadsForLabel("not-a-uuid")).rejects.toThrow();
+    });
+
+    it("rejects when there is no session", async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      await expect(getThreadsForLabel(label!.id)).rejects.toThrow("unauthorized");
+    });
+  });
+
+  describe("getThreadWithMessages", () => {
+    it("returns the thread's messages in chronological order", async () => {
+      const [thread] = await db.insert(threads).values({ subject: "Chrono" }).returning();
+      const [first] = await db.insert(messages).values({
+        threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: [], ccAddresses: [], subject: "Chrono", bodyHtml: "<p>1</p>", bodyText: "1",
+        snippet: "1", status: "received", messageIdHeader: "<first@example.com>",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      }).returning();
+      const [second] = await db.insert(messages).values({
+        threadId: thread!.id, direction: "outbound", fromAddress: "me@m.a1024.dev",
+        toAddresses: ["a@example.com"], ccAddresses: [], subject: "Chrono", bodyHtml: "<p>2</p>", bodyText: "2",
+        snippet: "2", status: "sent", messageIdHeader: "<second@example.com>",
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      }).returning();
+
+      const result = await getThreadWithMessages(thread!.id);
+
+      expect(result.id).toBe(thread!.id);
+      expect(result.messages.map((m) => m.id)).toEqual([first!.id, second!.id]);
+      expect(result.messages[1]).toMatchObject({ bodyHtml: "<p>2</p>", direction: "outbound" });
+    });
+
+    it("rejects a non-uuid threadId", async () => {
+      await expect(getThreadWithMessages("not-a-uuid")).rejects.toThrow();
+    });
+
+    it("rejects when there is no session", async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      const [thread] = await db.insert(threads).values({ subject: "X" }).returning();
+      await expect(getThreadWithMessages(thread!.id)).rejects.toThrow("unauthorized");
+    });
+  });
+});

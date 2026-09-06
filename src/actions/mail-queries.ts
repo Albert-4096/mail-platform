@@ -1,0 +1,131 @@
+"use server";
+import { z } from "zod";
+import { headers } from "next/headers";
+import { eq, inArray, asc, desc } from "drizzle-orm";
+import { auth } from "@/lib/auth";
+import { db } from "@/db/client";
+import { labels, messages, messageLabels, threads } from "@/db/schema";
+
+async function requireSession(): Promise<void> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+}
+
+export interface AddressOption {
+  id: string;
+  localPart: string;
+  hostname: string;
+  displayName: string;
+  isDefault: boolean;
+}
+
+export async function getAddresses(): Promise<AddressOption[]> {
+  await requireSession();
+
+  const rows = await db.query.addresses.findMany({ with: { domain: true } });
+
+  return rows.map((a) => {
+    if (!a.domain) throw new Error("address_missing_domain");
+    return {
+      id: a.id,
+      localPart: a.localPart,
+      hostname: a.domain.hostname,
+      displayName: a.displayName,
+      isDefault: a.isDefault,
+    };
+  });
+}
+
+export interface LabelSummary {
+  id: string;
+  name: string;
+  isSystem: boolean;
+}
+
+export async function getLabels(): Promise<LabelSummary[]> {
+  await requireSession();
+
+  const rows = await db.query.labels.findMany({ orderBy: [asc(labels.createdAt)] });
+  return rows.map((l) => ({ id: l.id, name: l.name, isSystem: l.isSystem }));
+}
+
+export interface ThreadSummary {
+  id: string;
+  subject: string;
+  snippet: string;
+  isUnread: boolean;
+  lastMessageAt: string;
+}
+
+export async function getThreadsForLabel(labelId: unknown): Promise<ThreadSummary[]> {
+  await requireSession();
+  const parsedLabelId = z.string().uuid().parse(labelId);
+
+  const labeledMessages = await db.query.messageLabels.findMany({
+    where: eq(messageLabels.labelId, parsedLabelId),
+    with: { message: { columns: { threadId: true } } },
+  });
+  const threadIds = [...new Set(labeledMessages.map((m) => m.message.threadId))];
+  if (threadIds.length === 0) return [];
+
+  const rows = await db.query.threads.findMany({
+    where: inArray(threads.id, threadIds),
+    orderBy: [desc(threads.lastMessageAt)],
+    with: { messages: { orderBy: [desc(messages.createdAt)] } },
+  });
+
+  return rows.map((t) => ({
+    id: t.id,
+    subject: t.subject,
+    snippet: t.messages[0]?.snippet ?? "",
+    isUnread: t.messages.some((m) => !m.isRead),
+    lastMessageAt: t.lastMessageAt.toISOString(),
+  }));
+}
+
+export interface ThreadMessageDetail {
+  id: string;
+  direction: "inbound" | "outbound";
+  fromAddress: string;
+  toAddresses: string[];
+  ccAddresses: string[];
+  subject: string;
+  bodyHtml: string;
+  bodyText: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ThreadWithMessages {
+  id: string;
+  subject: string;
+  messages: ThreadMessageDetail[];
+}
+
+export async function getThreadWithMessages(threadId: unknown): Promise<ThreadWithMessages> {
+  await requireSession();
+  const parsedThreadId = z.string().uuid().parse(threadId);
+
+  const thread = await db.query.threads.findFirst({
+    where: eq(threads.id, parsedThreadId),
+    with: { messages: { orderBy: [asc(messages.createdAt)] } },
+  });
+  if (!thread) throw new Error("thread_not_found");
+
+  return {
+    id: thread.id,
+    subject: thread.subject,
+    messages: thread.messages.map((m) => ({
+      id: m.id,
+      direction: m.direction,
+      fromAddress: m.fromAddress,
+      toAddresses: m.toAddresses,
+      ccAddresses: m.ccAddresses,
+      subject: m.subject,
+      bodyHtml: m.bodyHtml,
+      bodyText: m.bodyText,
+      isRead: m.isRead,
+      createdAt: m.createdAt.toISOString(),
+    })),
+  };
+}
