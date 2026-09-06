@@ -4192,6 +4192,280 @@ EOF
 
 ---
 
+### Task 35: Label CRUD actions and minimal UI
+
+**Inserted during execution, not part of the original 33-task plan** — the pre-flight scan found that Task 4's own interface note ("`assertLabelMutable` ... used by the label CRUD actions later") pointed at a task that never existed anywhere in the original plan, even though "custom folders/labels" was an explicit v1 requirement from the design brainstorming. Numbered 35 (not 26b) so `task-brief`'s heading matcher extracts it without colliding with Task 26; it executes right after Task 26, before Task 27, so Task 27's page wiring can use it. Kept intentionally small per the original ruling — no drag-and-drop, no bulk operations, no rename (delete + re-create covers that for a single-user tool).
+
+Schema facts confirmed before writing this task: `labels.name` has a unique constraint (`src/db/schema.ts`), so creating a duplicate name fails with a DB constraint error — acceptable for v1, not specially handled. `messageLabels.labelId` cascades on delete, so removing a label automatically cleans up its message associations with no manual cleanup code needed.
+
+**Files:**
+- Create: `src/actions/labels.ts`, `src/actions/labels.test.ts`
+- Modify: `src/components/mail/sidebar.tsx`, `src/components/mail/sidebar.test.tsx` (add a "+ New label" affordance)
+
+**Interfaces:**
+- Consumes: `assertLabelMutable` (Task 4), `auth` (Task 5), `db`/schema (Task 3).
+- Produces: `createLabel(input: unknown): Promise<{id: string; name: string}>`, `deleteLabel(input: unknown): Promise<void>`, `addLabelToMessage(input: unknown): Promise<void>`, `removeLabelFromMessage(input: unknown): Promise<void>`.
+- Modifies: `SidebarProps` gains `onCreateLabel: (name: string) => void` — Task 27's page wiring must pass this in.
+
+- [ ] **Step 1: Write the failing tests for the actions**
+
+Create `src/actions/labels.test.ts`:
+
+```ts
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("@/lib/auth", () => ({
+  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin" } }) } },
+}));
+vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
+
+import { createLabel, deleteLabel, addLabelToMessage, removeLabelFromMessage } from "./labels";
+import { db } from "@/db/client";
+import { labels, messages, threads, messageLabels } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+
+describe("label actions", () => {
+  beforeEach(async () => {
+    await db.delete(labels);
+  });
+
+  it("creates a non-system label", async () => {
+    const result = await createLabel({ name: "Work" });
+    expect(result.name).toBe("Work");
+    const stored = await db.query.labels.findFirst({ where: eq(labels.id, result.id) });
+    expect(stored?.isSystem).toBe(false);
+  });
+
+  it("rejects a payload with an unknown field", async () => {
+    await expect(createLabel({ name: "Work", evil: true })).rejects.toThrow();
+  });
+
+  it("deletes a non-system label", async () => {
+    const created = await createLabel({ name: "Temp" });
+    await deleteLabel({ labelId: created.id });
+    const stored = await db.query.labels.findFirst({ where: eq(labels.id, created.id) });
+    expect(stored).toBeUndefined();
+  });
+
+  it("refuses to delete a system label", async () => {
+    const [system] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+    await expect(deleteLabel({ labelId: system.id })).rejects.toThrow("system_label_immutable");
+  });
+
+  it("adds and removes a label on a message, idempotently on add", async () => {
+    const label = await createLabel({ name: "Starred" });
+    const [thread] = await db.insert(threads).values({ subject: "Test" }).returning();
+    const [message] = await db.insert(messages).values({
+      threadId: thread.id, direction: "inbound", fromAddress: "a@example.com",
+      toAddresses: [], ccAddresses: [], subject: "Test", bodyHtml: "", bodyText: "",
+      snippet: "", status: "received", messageIdHeader: "<x@example.com>",
+    }).returning();
+
+    await addLabelToMessage({ messageId: message.id, labelId: label.id });
+    await addLabelToMessage({ messageId: message.id, labelId: label.id });
+    const afterAdd = await db.query.messageLabels.findMany({
+      where: and(eq(messageLabels.messageId, message.id), eq(messageLabels.labelId, label.id)),
+    });
+    expect(afterAdd).toHaveLength(1);
+
+    await removeLabelFromMessage({ messageId: message.id, labelId: label.id });
+    const afterRemove = await db.query.messageLabels.findMany({
+      where: and(eq(messageLabels.messageId, message.id), eq(messageLabels.labelId, label.id)),
+    });
+    expect(afterRemove).toHaveLength(0);
+  });
+});
+```
+
+- [ ] **Step 2: Run it, confirm it fails**
+
+```bash
+npx dotenv -e .env -- npm test -- actions/labels.test.ts
+```
+
+- [ ] **Step 3: Implement the actions**
+
+Create `src/actions/labels.ts`:
+
+```ts
+"use server";
+import { z } from "zod";
+import { headers } from "next/headers";
+import { eq, and } from "drizzle-orm";
+import { auth } from "@/lib/auth";
+import { db } from "@/db/client";
+import { labels, messageLabels } from "@/db/schema";
+import { assertLabelMutable } from "@/lib/mail/labels";
+
+const CreateLabelInput = z.object({ name: z.string().min(1).max(100) }).strict();
+
+export async function createLabel(input: unknown): Promise<{ id: string; name: string }> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = CreateLabelInput.parse(input);
+
+  const [label] = await db.insert(labels).values({ name: parsed.name, isSystem: false }).returning();
+  return { id: label.id, name: label.name };
+}
+
+const DeleteLabelInput = z.object({ labelId: z.string().uuid() }).strict();
+
+export async function deleteLabel(input: unknown): Promise<void> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = DeleteLabelInput.parse(input);
+
+  const label = await db.query.labels.findFirst({ where: eq(labels.id, parsed.labelId) });
+  if (!label) throw new Error("label_not_found");
+  assertLabelMutable(label);
+
+  await db.delete(labels).where(eq(labels.id, parsed.labelId));
+}
+
+const MessageLabelInput = z.object({
+  messageId: z.string().uuid(),
+  labelId: z.string().uuid(),
+}).strict();
+
+export async function addLabelToMessage(input: unknown): Promise<void> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = MessageLabelInput.parse(input);
+
+  const existing = await db.query.messageLabels.findFirst({
+    where: and(eq(messageLabels.messageId, parsed.messageId), eq(messageLabels.labelId, parsed.labelId)),
+  });
+  if (existing) return;
+
+  await db.insert(messageLabels).values(parsed);
+}
+
+export async function removeLabelFromMessage(input: unknown): Promise<void> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = MessageLabelInput.parse(input);
+
+  await db.delete(messageLabels).where(
+    and(eq(messageLabels.messageId, parsed.messageId), eq(messageLabels.labelId, parsed.labelId)),
+  );
+}
+```
+
+- [ ] **Step 4: Run it, confirm it passes**
+
+```bash
+npx dotenv -e .env -- npm test -- actions/labels.test.ts
+```
+
+- [ ] **Step 5: Write the failing test for the Sidebar addition**
+
+Add to `src/components/mail/sidebar.test.tsx` (alongside the two existing tests, adjusting the render calls in those two to also pass a no-op `onCreateLabel={vi.fn()}` prop since `SidebarProps` is gaining a required field):
+
+```tsx
+it("calls onCreateLabel with the trimmed name and clears the input on submit", () => {
+  const onCreateLabel = vi.fn();
+  render(<Sidebar labels={labels} activeLabelId="1" onSelectLabel={vi.fn()} onCompose={vi.fn()} onCreateLabel={onCreateLabel} />);
+
+  const input = screen.getByLabelText("New label name");
+  fireEvent.change(input, { target: { value: "  Travel  " } });
+  fireEvent.submit(screen.getByLabelText("Create label"));
+
+  expect(onCreateLabel).toHaveBeenCalledWith("Travel");
+  expect((input as HTMLInputElement).value).toBe("");
+});
+```
+
+- [ ] **Step 6: Run it, confirm it fails**
+
+```bash
+npm test -- sidebar.test.tsx
+```
+
+- [ ] **Step 7: Implement the Sidebar addition**
+
+Modify `src/components/mail/sidebar.tsx`:
+
+```tsx
+"use client";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+export interface SidebarLabel {
+  id: string;
+  name: string;
+  isSystem: boolean;
+}
+
+export interface SidebarProps {
+  labels: SidebarLabel[];
+  activeLabelId: string;
+  onSelectLabel: (labelId: string) => void;
+  onCompose: () => void;
+  onCreateLabel: (name: string) => void;
+}
+
+export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel }: SidebarProps) {
+  const [newLabelName, setNewLabelName] = useState("");
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newLabelName.trim();
+    if (!trimmed) return;
+    onCreateLabel(trimmed);
+    setNewLabelName("");
+  }
+
+  return (
+    <nav aria-label="Mailboxes" className="flex w-56 flex-col gap-2 border-r p-3">
+      <Button onClick={onCompose}>Compose</Button>
+      <ul className="flex flex-col gap-1">
+        {labels.map((label) => (
+          <li key={label.id}>
+            <button
+              className={`w-full rounded px-2 py-1 text-left ${label.id === activeLabelId ? "bg-muted font-medium" : ""}`}
+              onClick={() => onSelectLabel(label.id)}
+            >
+              {label.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={handleCreate} aria-label="Create label" className="flex gap-1">
+        <Input
+          aria-label="New label name"
+          value={newLabelName}
+          onChange={(e) => setNewLabelName(e.target.value)}
+          placeholder="New label"
+        />
+        <Button type="submit" variant="outline">Add</Button>
+      </form>
+    </nav>
+  );
+}
+```
+
+- [ ] **Step 8: Run it, confirm it passes**
+
+```bash
+npm test -- sidebar.test.tsx
+```
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add -A
+git commit -m "$(cat <<'EOF'
+Add label CRUD actions and a minimal create-label UI in the sidebar
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WnPbJ285R573GsSxP3yKxy
+EOF
+)"
+```
+
+---
+
 ### Task 27: Wire the three-pane `/mail` page with live updates
 
 **Files:**
