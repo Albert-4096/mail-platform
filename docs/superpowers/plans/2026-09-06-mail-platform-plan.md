@@ -1175,6 +1175,362 @@ EOF
 
 ---
 
+### Task 34: TOTP enrollment and verification
+
+**Inserted during execution, not part of the original 33-task plan** — the pre-flight scan found that "Better Auth (email/password + TOTP)" was committed to during design brainstorming and carried into this plan's Tech Stack line, and Task 5 installs the `twoFactor()` plugin server-side, but no task ever wires enrollment or login-time verification. Numbered 34 (not 8b) so `task-brief`'s heading matcher can extract it without colliding with Task 8; it executes logically right after Task 8, before Task 9 — see the execution ledger for the ruling.
+
+Confirmed against the installed `better-auth` package's own type declarations (`node_modules/better-auth/dist/plugins/two-factor/index.d.mts`) before writing this task, since guessing at auth-library internals is exactly the kind of thing this plan elsewhere insists on verifying:
+- `auth.api.enableTwoFactor({ body: { password, method: "totp" }, headers })` requires an existing session (it's an authenticated endpoint) and returns `{ method: "totp", totpURI, backupCodes }`.
+- `auth.api.verifyTOTP({ body: { code }, headers })` confirms a code against the pending/enrolled secret.
+- On `signIn.email()`, if the account already has TOTP enabled, the server does NOT return a normal session — it responds `{ twoFactorRedirect: true, twoFactorMethods: ["totp"] }` and sets a short-lived signed cookie; the browser must then call the verify-TOTP client method (using that cookie implicitly) to actually complete login and receive a session.
+- The `user` row gains a `twoFactorEnabled: boolean` field once the plugin is active.
+
+Because `enableTwoFactor` requires an authenticated session, enrollment cannot happen inside Task 6's `createAdminAccount` server action (no browser session exists yet at that point). Instead: Task 6/7 stay as they are (create account → log in normally), and this task adds a mandatory enrollment gate right after first login, enforced server-side so it can't be bypassed by navigating directly to `/mail`.
+
+**Files:**
+- Modify: `src/lib/auth-client.ts` (register the `twoFactorClient` plugin)
+- Modify: `src/app/mail/layout.tsx`, `src/app/mail/layout.test.tsx` (redirect to `/setup-totp` when a session exists but `twoFactorEnabled` is false)
+- Modify: `src/app/login/page.tsx` (handle the `twoFactorRedirect` challenge)
+- Create: `src/app/setup-totp/page.tsx`, `src/app/setup-totp/actions.ts`
+- Test: `src/app/setup-totp/actions.test.ts`
+
+**Interfaces:**
+- Consumes: `auth`/`authClient` (Task 5).
+- Produces: `enrollTotp(input: unknown): Promise<{totpURI: string; backupCodes: string[]}>`, `confirmTotp(input: unknown): Promise<void>`.
+
+Scope decision: no QR-code image rendering in v1 — the `totpURI` (and the `secret=` value extracted from it) is shown as selectable text for manual entry into an authenticator app. Every mainstream authenticator supports manual secret entry; adding a QR-rendering dependency for a single-user personal tool is unnecessary weight. Revisit only if manual entry proves annoying in practice.
+
+- [ ] **Step 1: Register the two-factor client plugin**
+
+Modify `src/lib/auth-client.ts`:
+
+```ts
+import { createAuthClient } from "better-auth/react";
+import { twoFactorClient } from "better-auth/client/plugins";
+
+export const authClient = createAuthClient({
+  baseURL: process.env.NEXT_PUBLIC_APP_URL,
+  plugins: [twoFactorClient()],
+});
+```
+
+Verify the import path `better-auth/client/plugins` against the installed version — `npm run typecheck` will report an exact "module not found" if it has moved; check `node_modules/better-auth/dist` for the real export location before finalizing.
+
+- [ ] **Step 2: Write the failing test for the layout's new redirect case**
+
+Add to `src/app/mail/layout.test.tsx` (alongside the existing no-session case):
+
+```tsx
+it("redirects to /setup-totp when session exists but TOTP is not enabled", async () => {
+  vi.doMock("@/lib/auth", () => ({
+    auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never) } },
+  }));
+  const { default: MailLayoutFresh } = await import("./layout");
+  await MailLayoutFresh({ children: <div /> });
+  expect(redirect).toHaveBeenCalledWith("/setup-totp");
+});
+```
+
+- [ ] **Step 2b: Run it, confirm it fails**
+
+```bash
+npm test -- mail/layout.test.tsx
+```
+
+- [ ] **Step 3: Update the layout guard**
+
+Modify `src/app/mail/layout.tsx`:
+
+```tsx
+import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import type { ReactNode } from "react";
+
+export default async function MailLayout({ children }: { children: ReactNode }) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) {
+    redirect("/login");
+  }
+  if (!session.user.twoFactorEnabled) {
+    redirect("/setup-totp");
+  }
+  return <div className="flex h-screen">{children}</div>;
+}
+```
+
+If `session.user`'s type doesn't include `twoFactorEnabled` per the installed Better Auth types, check how the plugin augments the session/user type (it may need a type assertion or a differently-shaped session object) and adjust — `npm run typecheck` will show the exact mismatch.
+
+- [ ] **Step 4: Run it, confirm both layout tests pass**
+
+```bash
+npm test -- mail/layout.test.tsx
+```
+
+- [ ] **Step 5: Write the failing test for the enrollment actions**
+
+Create `src/app/setup-totp/actions.test.ts` — this needs a real logged-in session and a real TOTP code computed from the returned secret, so it requires a small TOTP-computing helper for the test itself. Use the `otpauth` npm package (well-established, single-purpose, real download history) to parse the returned `totpURI` and compute the current valid code, exactly mirroring what a real authenticator app does — this is the standard way to test a TOTP enrollment flow end to end:
+
+```bash
+npm install -D otpauth
+```
+
+```ts
+import { describe, it, expect, beforeEach } from "vitest";
+import * as OTPAuth from "otpauth";
+import { auth } from "@/lib/auth";
+import { enrollTotp, confirmTotp } from "./actions";
+import { db } from "@/db/client";
+import { sql } from "drizzle-orm";
+
+vi.mock("next/headers", () => ({ headers: vi.fn() }));
+
+describe("TOTP enrollment", () => {
+  let sessionHeaders: Headers;
+  const email = `totp-test-${Date.now()}@example.com`;
+  const password = "a-very-long-test-password-123";
+
+  beforeEach(async () => {
+    await db.execute(sql`delete from "user" where email = ${email}`);
+    await auth.api.signUpEmail({ body: { email, password, name: "Totp Test" } });
+    const signIn = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+    const setCookie = signIn.headers.get("set-cookie") ?? "";
+    sessionHeaders = new Headers({ cookie: setCookie.split(";")[0] });
+    const { headers } = await import("next/headers");
+    vi.mocked(headers).mockResolvedValue(sessionHeaders);
+  });
+
+  it("enrolls and confirms TOTP with a real computed code", async () => {
+    const { totpURI, backupCodes } = await enrollTotp({ password });
+    expect(totpURI).toMatch(/^otpauth:\/\/totp\//);
+    expect(backupCodes.length).toBeGreaterThan(0);
+
+    const totp = OTPAuth.URI.parse(totpURI);
+    const code = totp.generate();
+
+    await expect(confirmTotp({ code })).resolves.not.toThrow();
+  });
+
+  it("rejects an unauthenticated enrollment attempt", async () => {
+    const { headers } = await import("next/headers");
+    vi.mocked(headers).mockResolvedValue(new Headers());
+    await expect(enrollTotp({ password })).rejects.toThrow("unauthorized");
+  });
+});
+```
+
+If `auth.api.signInEmail`'s `asResponse: true` option or the cookie-extraction approach above doesn't match the installed version's actual API for getting a usable session header out of a server-side call, adjust it — the goal is just "obtain real, valid session headers to pass into `enrollTotp`/`confirmTotp`," and there may be a more direct way in the installed version (check its docs/types for a session-creation testing helper before improvising further than this).
+
+- [ ] **Step 6: Run it, confirm it fails**
+
+```bash
+npx dotenv -e .env -- npm test -- setup-totp/actions.test.ts
+```
+
+- [ ] **Step 7: Implement the actions**
+
+Create `src/app/setup-totp/actions.ts`:
+
+```ts
+"use server";
+import { z } from "zod";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+
+const EnrollInput = z.object({ password: z.string().min(1) }).strict();
+const ConfirmInput = z.object({ code: z.string().length(6) }).strict();
+
+export async function enrollTotp(input: unknown): Promise<{ totpURI: string; backupCodes: string[] }> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = EnrollInput.parse(input);
+
+  const result = await auth.api.enableTwoFactor({
+    body: { password: parsed.password, method: "totp" },
+    headers: await headers(),
+  });
+  if (result.method !== "totp") throw new Error("unexpected_enable_response");
+  return { totpURI: result.totpURI, backupCodes: result.backupCodes };
+}
+
+export async function confirmTotp(input: unknown): Promise<void> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) throw new Error("unauthorized");
+  const parsed = ConfirmInput.parse(input);
+
+  await auth.api.verifyTOTP({
+    body: { code: parsed.code },
+    headers: await headers(),
+  });
+}
+```
+
+- [ ] **Step 8: Run it, confirm it passes**
+
+```bash
+npx dotenv -e .env -- npm test -- setup-totp/actions.test.ts
+```
+
+- [ ] **Step 9: Build the enrollment page**
+
+Create `src/app/setup-totp/page.tsx`:
+
+```tsx
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { enrollTotp, confirmTotp } from "./actions";
+
+export default function SetupTotpPage() {
+  const router = useRouter();
+  const [password, setPassword] = useState("");
+  const [totpURI, setTotpURI] = useState<string | null>(null);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleEnroll(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const result = await enrollTotp({ password });
+      setTotpURI(result.totpURI);
+      setBackupCodes(result.backupCodes);
+    } catch {
+      setError("Could not start two-factor setup. Check your password and try again.");
+    }
+  }
+
+  async function handleConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await confirmTotp({ code });
+      router.push("/mail");
+    } catch {
+      setError("Invalid code. Try again.");
+    }
+  }
+
+  if (!totpURI) {
+    return (
+      <form onSubmit={handleEnroll} aria-label="Set up two-factor authentication">
+        <p>Two-factor authentication is required for this account. Enter your password to begin.</p>
+        <input aria-label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        {error && <p role="alert">{error}</p>}
+        <button type="submit">Continue</button>
+      </form>
+    );
+  }
+
+  return (
+    <div>
+      <p>Add this to your authenticator app, then enter the 6-digit code it shows.</p>
+      <p>Manual entry key: <code>{new URL(totpURI).searchParams.get("secret")}</code></p>
+      <p>Save these backup codes somewhere safe — each works once if you lose your authenticator:</p>
+      <ul>{backupCodes.map((c) => <li key={c}>{c}</li>)}</ul>
+      <form onSubmit={handleConfirm} aria-label="Confirm two-factor code">
+        <input aria-label="6-digit code" value={code} onChange={(e) => setCode(e.target.value)} required minLength={6} maxLength={6} />
+        {error && <p role="alert">{error}</p>}
+        <button type="submit">Confirm</button>
+      </form>
+    </div>
+  );
+}
+```
+
+`new URL(totpURI).searchParams.get("secret")` extracts just the secret for manual entry — `otpauth://totp/...?secret=XXXX&issuer=...` is a standard URL, so this works without a dedicated parsing library.
+
+- [ ] **Step 10: Update the login page to handle the TOTP challenge**
+
+Modify `src/app/login/page.tsx`:
+
+```tsx
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [needsTotp, setNeedsTotp] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const { data, error: signInError } = await authClient.signIn.email({ email, password });
+    if (signInError) {
+      setError("Invalid email or password.");
+      return;
+    }
+    if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
+      setNeedsTotp(true);
+      return;
+    }
+    router.push("/mail");
+  }
+
+  async function handleTotpSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const { error: verifyError } = await authClient.twoFactor.verifyTotp({ code: totpCode });
+    if (verifyError) {
+      setError("Invalid code.");
+      return;
+    }
+    router.push("/mail");
+  }
+
+  if (needsTotp) {
+    return (
+      <form onSubmit={handleTotpSubmit} aria-label="Enter two-factor code">
+        <input aria-label="6-digit code" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required minLength={6} maxLength={6} />
+        {error && <p role="alert">{error}</p>}
+        <button type="submit">Verify</button>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} aria-label="Log in">
+      <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <input aria-label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+      {error && <p role="alert">{error}</p>}
+      <button type="submit">Log in</button>
+    </form>
+  );
+}
+```
+
+Verify against the installed client types: (a) whether `twoFactorRedirect`/`twoFactorMethods` really land directly on `data` from `authClient.signIn.email()` (matching the server's `ctx.json({ twoFactorRedirect, twoFactorMethods })`), and (b) the exact client method name for submitting a TOTP code (`authClient.twoFactor.verifyTotp` is the expected name given the plugin's `/two-factor/verify-totp` path, but confirm against `node_modules/better-auth/dist/plugins/two-factor/client.mjs` or the installed types). Adjust the code to match whatever `npm run typecheck` reports if these assumptions are wrong.
+
+- [ ] **Step 11: Manual end-to-end verification**
+
+```bash
+npm run dev
+```
+
+Create the admin account via `/setup`, log in once (no TOTP challenge yet — first login), confirm you land on `/setup-totp` (not `/mail`) since `twoFactorEnabled` is still false. Complete enrollment with a real authenticator app (or `otpauth`'s `generate()` in a scratch script) and confirm you land on `/mail`. Log out and log back in — confirm this time the login page shows the TOTP challenge and requires a valid code before reaching `/mail`.
+
+- [ ] **Step 12: Commit**
+
+```bash
+git add -A
+git commit -m "$(cat <<'EOF'
+Add mandatory TOTP enrollment and login-time verification
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WnPbJ285R573GsSxP3yKxy
+EOF
+)"
+```
+
+---
+
 ## Phase 3: Mail Semantics (Pure Logic)
 
 ### Task 9: Subject prefix normalization
