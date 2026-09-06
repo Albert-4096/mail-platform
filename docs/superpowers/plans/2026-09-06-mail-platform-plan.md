@@ -4612,6 +4612,160 @@ EOF
 
 ---
 
+### Task 36: Reply, reply-all, and forward UI
+
+**Inserted during execution, not part of the original 33-task plan.** Task 27's own reviewer read the finished plan end to end (all 33 original tasks plus inserted Tasks 34/35) and confirmed: `replyOrForward` (built and fully tested since Task 16) has no UI trigger anywhere. `ReadingPane` (Task 25) exposes no reply/forward callback, and no other task ever wires one. For an app whose whole purpose is being a personal mail client, "cannot reply to or forward anything from the UI" is a missing core workflow, the same class of gap as the TOTP-enrollment hole (Task 34) and the label-CRUD hole (Task 35) already caught and closed this session. Numbered 36 to continue the inserted-task sequence without colliding with any existing heading.
+
+Design decision: reply/forward buttons and the compose surface live at the page level (`src/app/mail/page.tsx`), not inside `ReadingPane` — `ReadingPane`'s contract (Task 25, already reviewed) is `{html, hasBlockedImages}` only, and adding callback props there would mean re-opening a component whose job is deliberately just "render this HTML safely." Buttons belong beside the reading pane, which is exactly the kind of orchestration `page.tsx` already does for compose/labels.
+
+`replyOrForward` (see `src/actions/reply-or-forward.ts`, Task 16) computes `to`/`cc` itself server-side for reply/reply-all — the caller only supplies `additionalTo` for forward mode. So the UI's job is simple: for reply/reply-all, just a body editor (no recipient field at all); for forward, a recipient field plus a body editor. There is no quoted-original-body feature anywhere in this pipeline (the design never specified one) — the user writes fresh content, matching what `replyOrForward` already expects.
+
+**Files:**
+- Create: `src/components/mail/reply-forward-modal.tsx`, `src/components/mail/reply-forward-modal.test.tsx`
+- Modify: `src/app/mail/page.tsx` (track the active thread's messages, not just the last message's HTML; add Reply/Reply All/Forward buttons; wire `replyOrForward`)
+
+**Interfaces:**
+- Consumes: `replyOrForward` (Task 16), `ThreadMessageDetail`/`getThreadWithMessages` (Task 27), the page's existing `addresses` state (Task 27) for the reply's `fromAddress`/`fromDomain`.
+- Produces: `ReplyForwardModal({mode, onSend, onClose}: ReplyForwardModalProps)` where `mode: "reply" | "reply-all" | "forward"`.
+
+- [ ] **Step 1: Write the failing tests for the modal**
+
+Create `src/components/mail/reply-forward-modal.test.tsx`:
+
+```tsx
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { ReplyForwardModal } from "./reply-forward-modal";
+
+describe("ReplyForwardModal", () => {
+  it("forward mode has no recipient by default and disables Send until one is entered", () => {
+    render(<ReplyForwardModal mode="forward" onSend={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "friend@example.com" } });
+    expect(screen.getByRole("button", { name: /send/i })).not.toBeDisabled();
+  });
+
+  it("reply mode has no To field and Send is enabled immediately", () => {
+    render(<ReplyForwardModal mode="reply" onSend={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByLabelText("To")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /send/i })).not.toBeDisabled();
+  });
+
+  it("calls onClose when Cancel is clicked", () => {
+    const onClose = vi.fn();
+    render(<ReplyForwardModal mode="reply-all" onSend={vi.fn()} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+```
+
+- [ ] **Step 2: Run it, confirm it fails**
+
+```bash
+npm test -- reply-forward-modal.test.tsx
+```
+
+- [ ] **Step 3: Implement the modal**
+
+Create `src/components/mail/reply-forward-modal.tsx`:
+
+```tsx
+"use client";
+import { useState } from "react";
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+export type ReplyForwardMode = "reply" | "reply-all" | "forward";
+
+export interface ReplyForwardSendInput {
+  additionalTo?: string;
+  bodyHtml: string;
+  bodyText: string;
+}
+
+export interface ReplyForwardModalProps {
+  mode: ReplyForwardMode;
+  onSend: (input: ReplyForwardSendInput) => Promise<void>;
+  onClose: () => void;
+}
+
+const TITLES: Record<ReplyForwardMode, string> = {
+  reply: "Reply",
+  "reply-all": "Reply All",
+  forward: "Forward",
+};
+
+export function ReplyForwardModal({ mode, onSend, onClose }: ReplyForwardModalProps) {
+  const [additionalTo, setAdditionalTo] = useState("");
+  const editor = useEditor({ extensions: [StarterKit], content: "" });
+  const canSend = mode !== "forward" || additionalTo.trim().length > 0;
+
+  return (
+    <div role="dialog" aria-label={TITLES[mode]} className="flex flex-col gap-2 p-4">
+      {mode === "forward" && (
+        <Input aria-label="To" value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} placeholder="To" />
+      )}
+      <EditorContent editor={editor} />
+      <div className="flex gap-2">
+        <Button
+          disabled={!canSend}
+          onClick={async () => {
+            await onSend({
+              additionalTo: mode === "forward" ? additionalTo : undefined,
+              bodyHtml: editor?.getHTML() ?? "",
+              bodyText: editor?.getText() ?? "",
+            });
+          }}
+        >
+          Send
+        </Button>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+```
+
+- [ ] **Step 4: Run it, confirm it passes**
+
+```bash
+npm test -- reply-forward-modal.test.tsx
+```
+
+- [ ] **Step 5: Wire the page**
+
+Read the current `src/app/mail/page.tsx` first — Task 27 already built it, and this step modifies it. At minimum:
+
+- Change `handleSelectThread` to store the active thread's full `messages` array (from `getThreadWithMessages`), not just the last message's HTML string, so the last message's `id`/`fromAddress`/`toAddresses`/`ccAddresses` are available for reply/forward.
+- Add state for which reply/forward mode is open (`null | "reply" | "reply-all" | "forward"`).
+- Render Reply / Reply All / Forward buttons next to the reading pane, enabled only when a thread with at least one message is selected.
+- On send, call `replyOrForward` with: `parentMessageId` = the active thread's last message's `id`; `mode`; `fromAddress`/`fromDomain` derived from the page's existing default address (the same one `ComposeModal` defaults to); `additionalTo`/`bodyHtml`/`bodyText` from the modal. After a successful send, close the modal and refresh the active thread's messages (re-call `getThreadWithMessages`) so the new outbound message shows up.
+- If deriving `fromDomain` from the existing `addresses` state's combined `"local@host"` label string, splitting on `"@"` is an acceptable simplification here (no real address on this personal tool will have `@` inside the local part) — don't over-build a proper RFC address parser for this one internal derivation.
+
+- [ ] **Step 6: Manual smoke test**
+
+With the dev server running and at least one thread with a message present, confirm: selecting a thread shows working Reply/Reply All/Forward buttons; Reply opens with no recipient field; Forward requires a recipient before Send enables; after sending, the thread's message list refreshes to show the new outbound message.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add -A
+git commit -m "$(cat <<'EOF'
+Add reply, reply-all, and forward UI wired to replyOrForward
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WnPbJ285R573GsSxP3yKxy
+EOF
+)"
+```
+
+---
+
 ## Phase 8: Security Hardening
 
 ### Task 28: Security headers middleware
