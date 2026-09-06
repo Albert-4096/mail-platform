@@ -32,8 +32,11 @@ export async function sendMessage(input: unknown): Promise<{ threadId: string; m
 
   const parsed = ComposeInput.parse(input);
 
+  // a.content is already the base64-encoded payload sent to Resend as-is, so the
+  // cap must measure the encoded string's own length, not the decoded byte count
+  // (Buffer.byteLength(str, "base64") decodes and returns the *raw* byte length).
   const totalAttachmentBytes = parsed.attachments.reduce(
-    (sum, a) => sum + Buffer.byteLength(a.content, "base64"),
+    (sum, a) => sum + a.content.length,
     0,
   );
   if (totalAttachmentBytes > MAX_ATTACHMENTS_BYTES) {

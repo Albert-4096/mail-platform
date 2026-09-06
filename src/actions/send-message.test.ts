@@ -71,4 +71,17 @@ describe("sendMessage", () => {
       }),
     ).rejects.toThrow("attachments_too_large");
   });
+
+  it("rejects attachments whose base64-encoded size exceeds 40MB even though the raw/decoded payload is under 40MB", async () => {
+    // 35MB of raw bytes decodes under the 40MB cap, but base64 inflates it by ~4/3
+    // to ~46.7MB — the cap must be enforced against the encoded string actually
+    // sent to Resend, not the decoded byte count.
+    const rawUnderCapContent = Buffer.alloc(35 * 1024 * 1024).toString("base64");
+    await expect(
+      sendMessage({
+        addressId, to: "friend@example.com", subject: "Hi", bodyHtml: "", bodyText: "",
+        attachments: [{ filename: "big.bin", contentType: "application/octet-stream", content: rawUnderCapContent }],
+      }),
+    ).rejects.toThrow("attachments_too_large");
+  });
 });
