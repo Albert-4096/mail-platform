@@ -2738,7 +2738,11 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
         content: (await readFile(path.join(attachmentsDir, a.storagePath))).toString("base64"),
       })),
     );
-    const totalBytes = outgoingAttachments.reduce((sum, a) => sum + Buffer.byteLength(a.content, "base64"), 0);
+    // Measure the base64 STRING length, not the decoded byte count — `Buffer.byteLength(str, "base64")`
+    // decodes back to raw bytes, undercounting by the ~4/3 base64 inflation factor. Task 15's review
+    // caught this exact mistake in its own equivalent check; `a.content` here already IS the encoded
+    // payload sent to Resend, so `.length` (a base64 string is ASCII) is the correct measure.
+    const totalBytes = outgoingAttachments.reduce((sum, a) => sum + a.content.length, 0);
     if (totalBytes > MAX_ATTACHMENTS_BYTES) throw new Error("attachments_too_large");
 
     const [newThread] = await db.insert(threads).values({ subject }).returning();
