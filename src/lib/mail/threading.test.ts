@@ -105,6 +105,29 @@ describe("findMatchingThread", () => {
     expect(result).toBeNull();
   });
 
+  it("does not fall back when the candidate is created well after the inbound message", () => {
+    const candidates = [makeMessage({
+      messageIdHeader: "<unrelated@example.com>",
+      threadId: "thread-E",
+      subject: "Weekly sync",
+      fromAddress: "a@example.com",
+      toAddresses: ["b@example.com"],
+      createdAt: new Date("2032-01-01T00:00:00Z"),
+    })];
+    const result = findMatchingThread(
+      {
+        inReplyTo: null,
+        references: null,
+        subject: "Re: Weekly sync",
+        from: "b@example.com",
+        to: ["a@example.com"],
+        receivedAt: new Date("2026-01-02T00:00:00Z"),
+      },
+      candidates,
+    );
+    expect(result).toBeNull();
+  });
+
   it("returns null when nothing matches, so the caller starts a new thread", () => {
     const result = findMatchingThread(
       { inReplyTo: null, references: null, subject: "Completely new", from: "x@example.com", to: ["y@example.com"], receivedAt: new Date() },

@@ -66,7 +66,7 @@ export function findMatchingThread(
   const participants = new Set([inbound.from, ...inbound.to]);
   const fallback = candidates.find((c) => {
     if (stripSubjectPrefixes(c.subject).toLowerCase() !== normalizedSubject) return false;
-    const withinWindow = inbound.receivedAt.getTime() - c.createdAt.getTime() <= LOOKBACK_MS;
+    const withinWindow = Math.abs(inbound.receivedAt.getTime() - c.createdAt.getTime()) <= LOOKBACK_MS;
     if (!withinWindow) return false;
     const candidateParticipants = new Set([c.fromAddress, ...c.toAddresses, ...c.ccAddresses]);
     return [...participants].some((p) => candidateParticipants.has(p));
