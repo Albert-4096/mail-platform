@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { allowRemoteImages } from "@/lib/mail/sanitize";
 
 export interface ReadingPaneProps {
   html: string;
@@ -9,7 +10,7 @@ export interface ReadingPaneProps {
 
 export function ReadingPane({ html, hasBlockedImages }: ReadingPaneProps) {
   const [imagesLoaded, setImagesLoaded] = useState(false);
-  const displayHtml = imagesLoaded ? html.replace(/data-blocked-src=/g, "src=") : html;
+  const displayHtml = imagesLoaded ? allowRemoteImages(html) : html;
 
   return (
     <div className="flex flex-col gap-2 p-4">
