@@ -57,9 +57,11 @@ export interface ThreadSummary {
   lastMessageAt: string;
 }
 
-export async function getThreadsForLabel(labelId: unknown): Promise<ThreadSummary[]> {
+const GetThreadsForLabelInput = z.object({ labelId: z.string().uuid() }).strict();
+
+export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[]> {
   await requireSession();
-  const parsedLabelId = z.string().uuid().parse(labelId);
+  const { labelId: parsedLabelId } = GetThreadsForLabelInput.parse(input);
 
   const labeledMessages = await db.query.messageLabels.findMany({
     where: eq(messageLabels.labelId, parsedLabelId),
@@ -102,9 +104,11 @@ export interface ThreadWithMessages {
   messages: ThreadMessageDetail[];
 }
 
-export async function getThreadWithMessages(threadId: unknown): Promise<ThreadWithMessages> {
+const GetThreadWithMessagesInput = z.object({ threadId: z.string().uuid() }).strict();
+
+export async function getThreadWithMessages(input: unknown): Promise<ThreadWithMessages> {
   await requireSession();
-  const parsedThreadId = z.string().uuid().parse(threadId);
+  const { threadId: parsedThreadId } = GetThreadWithMessagesInput.parse(input);
 
   const thread = await db.query.threads.findFirst({
     where: eq(threads.id, parsedThreadId),

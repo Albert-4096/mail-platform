@@ -8,6 +8,7 @@ import { useMailEvents } from "@/hooks/use-mail-events";
 import { sendMessage } from "@/actions/send-message";
 import { createLabel } from "@/actions/labels";
 import { getAddresses, getLabels, getThreadsForLabel, getThreadWithMessages } from "@/actions/mail-queries";
+import { encodeAttachment } from "@/lib/mail/attachments";
 
 export default function MailPage() {
   const [labels, setLabels] = useState<SidebarLabel[]>([]);
@@ -19,7 +20,7 @@ export default function MailPage() {
   const [composing, setComposing] = useState(false);
 
   const refreshThreads = useCallback(async (labelId: string) => {
-    const result = await getThreadsForLabel(labelId);
+    const result = await getThreadsForLabel({ labelId });
     setThreads(result);
   }, []);
 
@@ -55,7 +56,7 @@ export default function MailPage() {
 
   async function handleSelectThread(threadId: string) {
     setActiveThreadId(threadId);
-    const thread = await getThreadWithMessages(threadId);
+    const thread = await getThreadWithMessages({ threadId });
     setActiveMessageHtml(thread.messages.at(-1)?.bodyHtml ?? "");
   }
 
@@ -82,17 +83,14 @@ export default function MailPage() {
         <ComposeModal
           addresses={addresses}
           onSend={async (input) => {
+            const attachments = await Promise.all(input.attachments.map(encodeAttachment));
             await sendMessage({
               addressId: input.addressId,
               to: input.to,
               subject: input.subject,
               bodyHtml: input.bodyHtml,
               bodyText: input.bodyText,
-              // Known gap (parked, out of scope for this task): ComposeModal collects
-              // File[] attachments for future support, but no client-side File -> base64
-              // encoding exists yet, so attachments aren't actually sent yet. Follow-up
-              // once an attachment-encoding utility exists.
-              attachments: [],
+              attachments,
             });
             setComposing(false);
           }}

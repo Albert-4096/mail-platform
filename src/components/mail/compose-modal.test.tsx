@@ -6,9 +6,14 @@ function makeFile(name: string, sizeBytes: number): File {
   return new File([new Uint8Array(sizeBytes)], name, { type: "application/octet-stream" });
 }
 
+// The isDefault:true address is deliberately NOT first in this array: if the
+// default-selection test below passed with isDefault on array position 0, it
+// couldn't distinguish "picked because isDefault" from "picked because it's
+// first" — putting it second forces the assertion to prove the flag is what
+// drives the selection, not array order.
 const addresses = [
-  { id: "addr-1", label: "hello@m.a1024.dev", isDefault: true },
-  { id: "addr-2", label: "sales@m.a1024.dev" },
+  { id: "addr-1", label: "sales@m.a1024.dev" },
+  { id: "addr-2", label: "hello@m.a1024.dev", isDefault: true },
 ];
 
 describe("ComposeModal", () => {
@@ -36,12 +41,14 @@ describe("ComposeModal", () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     render(<ComposeModal onSend={onSend} addresses={addresses} />);
 
-    expect((screen.getByLabelText("From") as HTMLSelectElement).value).toBe("addr-1");
+    // addr-2 is isDefault:true but sits second in the array — this proves the
+    // selection is driven by the flag, not by picking the first option.
+    expect((screen.getByLabelText("From") as HTMLSelectElement).value).toBe("addr-2");
 
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "friend@example.com" } });
-    fireEvent.change(screen.getByLabelText("From"), { target: { value: "addr-2" } });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "addr-1" } });
     fireEvent.click(screen.getByRole("button", { name: /send/i }));
 
-    expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ addressId: "addr-2" }));
+    expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ addressId: "addr-1" }));
   });
 });

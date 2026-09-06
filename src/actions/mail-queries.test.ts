@@ -92,7 +92,7 @@ describe("mail-queries", () => {
       }).returning();
       await db.insert(messageLabels).values({ messageId: otherMsg!.id, labelId: otherLabel!.id });
 
-      const result = await getThreadsForLabel(label!.id);
+      const result = await getThreadsForLabel({ labelId: label!.id });
 
       expect(result).toHaveLength(1);
       expect(result[0]).toMatchObject({
@@ -105,13 +105,18 @@ describe("mail-queries", () => {
     });
 
     it("rejects a non-uuid labelId", async () => {
-      await expect(getThreadsForLabel("not-a-uuid")).rejects.toThrow();
+      await expect(getThreadsForLabel({ labelId: "not-a-uuid" })).rejects.toThrow();
+    });
+
+    it("rejects a payload with an unknown field", async () => {
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      await expect(getThreadsForLabel({ labelId: label!.id, evil: true })).rejects.toThrow();
     });
 
     it("rejects when there is no session", async () => {
       vi.mocked(auth.api.getSession).mockResolvedValue(null);
       const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
-      await expect(getThreadsForLabel(label!.id)).rejects.toThrow("unauthorized");
+      await expect(getThreadsForLabel({ labelId: label!.id })).rejects.toThrow("unauthorized");
     });
   });
 
@@ -131,7 +136,7 @@ describe("mail-queries", () => {
         createdAt: new Date("2026-01-02T00:00:00Z"),
       }).returning();
 
-      const result = await getThreadWithMessages(thread!.id);
+      const result = await getThreadWithMessages({ threadId: thread!.id });
 
       expect(result.id).toBe(thread!.id);
       expect(result.messages.map((m) => m.id)).toEqual([first!.id, second!.id]);
@@ -139,13 +144,18 @@ describe("mail-queries", () => {
     });
 
     it("rejects a non-uuid threadId", async () => {
-      await expect(getThreadWithMessages("not-a-uuid")).rejects.toThrow();
+      await expect(getThreadWithMessages({ threadId: "not-a-uuid" })).rejects.toThrow();
+    });
+
+    it("rejects a payload with an unknown field", async () => {
+      const [thread] = await db.insert(threads).values({ subject: "X" }).returning();
+      await expect(getThreadWithMessages({ threadId: thread!.id, evil: true })).rejects.toThrow();
     });
 
     it("rejects when there is no session", async () => {
       vi.mocked(auth.api.getSession).mockResolvedValue(null);
       const [thread] = await db.insert(threads).values({ subject: "X" }).returning();
-      await expect(getThreadWithMessages(thread!.id)).rejects.toThrow("unauthorized");
+      await expect(getThreadWithMessages({ threadId: thread!.id })).rejects.toThrow("unauthorized");
     });
   });
 });
