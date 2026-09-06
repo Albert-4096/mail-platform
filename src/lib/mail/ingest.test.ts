@@ -3,8 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // vi.mock factories are hoisted above top-level const declarations in this file, so the
 // mocks they reference must be created via vi.hoisted (same pattern as reply-or-forward.test.ts).
 const receivingGetMock = vi.hoisted(() => vi.fn());
+const receivingAttachmentsGetMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/resend", () => ({
-  getResendClient: () => ({ emails: { receiving: { get: receivingGetMock } } }),
+  getResendClient: () => ({
+    emails: { receiving: { get: receivingGetMock, attachments: { get: receivingAttachmentsGetMock } } },
+  }),
 }));
 
 const publishEventMock = vi.hoisted(() => vi.fn());
@@ -12,14 +15,20 @@ vi.mock("@/lib/events", () => ({ publishEvent: publishEventMock }));
 
 import { processInboundEmail } from "./ingest";
 import { db } from "@/db/client";
-import { labels, messages, threads } from "@/db/schema";
+import { labels, messages, threads, attachments as attachmentsTable } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, readFile } from "node:fs/promises";
+import path from "node:path";
+
+const fetchMock = vi.fn();
 
 describe("processInboundEmail", () => {
   beforeEach(async () => {
     publishEventMock.mockReset();
     receivingGetMock.mockReset();
+    receivingAttachmentsGetMock.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
     process.env.ATTACHMENTS_DIR = "./tmp-test-attachments";
     await rm(process.env.ATTACHMENTS_DIR, { recursive: true, force: true });
     await mkdir(process.env.ATTACHMENTS_DIR, { recursive: true });
@@ -199,5 +208,153 @@ describe("processInboundEmail", () => {
 
     const stored = await db.query.messages.findFirst({ where: eq(messages.messageIdHeader, "<status-reply@example.com>") });
     expect(stored!.threadId).toBe(newerThread!.id);
+  });
+
+  it("downloads an attachment via the signed URL and stores it on disk and in the attachments table", async () => {
+    const fileBytes = new TextEncoder().encode("PDF-BYTES-CONTENT");
+
+    receivingGetMock.mockResolvedValue({
+      data: {
+        html: "<p>See attached</p>",
+        text: "See attached",
+        attachments: [
+          { id: "att-1", filename: "invoice.pdf", size: fileBytes.byteLength, content_type: "application/pdf", content_id: null, content_disposition: "attachment" },
+        ],
+      },
+      error: null,
+    });
+    receivingAttachmentsGetMock.mockResolvedValue({
+      data: {
+        id: "att-1",
+        filename: "invoice.pdf",
+        size: fileBytes.byteLength,
+        content_type: "application/pdf",
+        content_disposition: "attachment",
+        download_url: "https://cdn.resend.example/download/att-1",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+      error: null,
+    });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => fileBytes.buffer });
+
+    await processInboundEmail({
+      email_id: "resend-inbound-5",
+      message_id: "<with-attachment@example.com>",
+      in_reply_to: null,
+      references: null,
+      from: "friend@example.com",
+      to: ["me@m.a1024.dev"],
+      cc: [],
+      subject: "Invoice",
+      created_at: new Date().toISOString(),
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith("https://cdn.resend.example/download/att-1");
+
+    const stored = await db.query.messages.findFirst({ where: eq(messages.messageIdHeader, "<with-attachment@example.com>") });
+    const storedAttachment = await db.query.attachments.findFirst({ where: eq(attachmentsTable.messageId, stored!.id) });
+    expect(storedAttachment).toBeTruthy();
+    expect(storedAttachment!.filename).toBe("invoice.pdf");
+    expect(storedAttachment!.contentType).toBe("application/pdf");
+    expect(storedAttachment!.sizeBytes).toBe(fileBytes.byteLength);
+
+    const written = await readFile(path.join(process.env.ATTACHMENTS_DIR!, storedAttachment!.storagePath));
+    expect(written.toString()).toBe("PDF-BYTES-CONTENT");
+  });
+
+  it("sanitizes a path-traversal filename to its basename before writing to disk", async () => {
+    const fileBytes = new TextEncoder().encode("X");
+
+    receivingGetMock.mockResolvedValue({
+      data: {
+        html: "<p>Hi</p>",
+        text: "Hi",
+        attachments: [
+          { id: "att-evil", filename: "../../../etc/cron.d/x", size: fileBytes.byteLength, content_type: "text/plain", content_id: null, content_disposition: "attachment" },
+        ],
+      },
+      error: null,
+    });
+    receivingAttachmentsGetMock.mockResolvedValue({
+      data: {
+        id: "att-evil",
+        filename: "../../../etc/cron.d/x",
+        size: fileBytes.byteLength,
+        content_type: "text/plain",
+        content_disposition: "attachment",
+        download_url: "https://cdn.resend.example/download/att-evil",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+      error: null,
+    });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => fileBytes.buffer });
+
+    await processInboundEmail({
+      email_id: "resend-inbound-6",
+      message_id: "<traversal@example.com>",
+      in_reply_to: null,
+      references: null,
+      from: "friend@example.com",
+      to: ["me@m.a1024.dev"],
+      cc: [],
+      subject: "Malicious filename",
+      created_at: new Date().toISOString(),
+    });
+
+    const stored = await db.query.messages.findFirst({ where: eq(messages.messageIdHeader, "<traversal@example.com>") });
+    const storedAttachment = await db.query.attachments.findFirst({ where: eq(attachmentsTable.messageId, stored!.id) });
+    expect(storedAttachment!.filename).toBe("x");
+    expect(storedAttachment!.storagePath).not.toContain("..");
+    expect(storedAttachment!.storagePath.split(path.sep)).not.toContain("etc");
+
+    const written = await readFile(path.join(process.env.ATTACHMENTS_DIR!, storedAttachment!.storagePath));
+    expect(written.toString()).toBe("X");
+  });
+
+  it("skips an attachment (without storing it) when the signed-URL download fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    receivingGetMock.mockResolvedValue({
+      data: {
+        html: "<p>Hi</p>",
+        text: "Hi",
+        attachments: [
+          { id: "att-gone", filename: "expired.pdf", size: 10, content_type: "application/pdf", content_id: null, content_disposition: "attachment" },
+        ],
+      },
+      error: null,
+    });
+    receivingAttachmentsGetMock.mockResolvedValue({
+      data: {
+        id: "att-gone",
+        filename: "expired.pdf",
+        size: 10,
+        content_type: "application/pdf",
+        content_disposition: "attachment",
+        download_url: "https://cdn.resend.example/download/att-gone",
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+      },
+      error: null,
+    });
+    fetchMock.mockResolvedValue({ ok: false, status: 410, arrayBuffer: async () => new ArrayBuffer(0) });
+
+    await processInboundEmail({
+      email_id: "resend-inbound-7",
+      message_id: "<expired-attachment@example.com>",
+      in_reply_to: null,
+      references: null,
+      from: "friend@example.com",
+      to: ["me@m.a1024.dev"],
+      cc: [],
+      subject: "Expired attachment",
+      created_at: new Date().toISOString(),
+    });
+
+    const stored = await db.query.messages.findFirst({ where: eq(messages.messageIdHeader, "<expired-attachment@example.com>") });
+    const attachmentRows = await db.query.attachments.findMany({ where: eq(attachmentsTable.messageId, stored!.id) });
+    expect(attachmentRows).toHaveLength(0);
+    expect(errorSpy).toHaveBeenCalled();
+
+    errorSpy.mockRestore();
   });
 });

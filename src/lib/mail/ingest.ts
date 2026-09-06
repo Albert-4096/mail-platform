@@ -104,11 +104,23 @@ export async function processInboundEmail(data: InboundWebhookData): Promise<voi
       emailId: data.email_id,
       id: att.id,
     });
-    if (attError || !attData) continue;
+    if (attError || !attData) {
+      console.error(`Failed to fetch attachment metadata for email ${data.email_id}, attachment ${att.id}:`, attError);
+      continue;
+    }
 
     const response = await fetch(attData.download_url);
+    if (!response.ok) {
+      console.error(`Failed to download attachment ${att.id} for email ${data.email_id}: HTTP ${response.status}`);
+      continue;
+    }
     const buffer = Buffer.from(await response.arrayBuffer());
-    const filename = att.filename ?? attData.filename ?? "attachment";
+    // att.filename/attData.filename come from the inbound email's attachment metadata —
+    // sender-controlled and untrusted. path.basename strips any directory components
+    // (e.g. "../../../etc/cron.d/x") so the randomUUID()-prefixed name below can never
+    // traverse outside attachmentsDir via path.join.
+    const rawFilename = att.filename ?? attData.filename ?? "attachment";
+    const filename = path.basename(rawFilename) || "attachment";
 
     const relativePath = path.join(message!.id, `${randomUUID()}-${filename}`);
     const fullPath = path.join(attachmentsDir, relativePath);
