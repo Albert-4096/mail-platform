@@ -15,4 +15,14 @@ describe("MailLayout", () => {
     await MailLayout({ children: <div /> });
     expect(redirect).toHaveBeenCalledWith("/login");
   });
+
+  it("redirects to /setup-totp when session exists but TOTP is not enabled", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/auth", () => ({
+      auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never) } },
+    }));
+    const { default: MailLayoutFresh } = await import("./layout");
+    await MailLayoutFresh({ children: <div /> });
+    expect(redirect).toHaveBeenCalledWith("/setup-totp");
+  });
 });
