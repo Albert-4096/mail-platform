@@ -8,6 +8,13 @@
       "when": 1788706276019,
       "tag": "0000_yellow_morlocks",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1788706909454,
+      "tag": "0001_exotic_legion",
+      "breakpoints": true
     }
   ]
 }
