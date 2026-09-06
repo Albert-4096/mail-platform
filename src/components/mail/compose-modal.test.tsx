@@ -1,0 +1,29 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { ComposeModal } from "./compose-modal";
+
+function makeFile(name: string, sizeBytes: number): File {
+  return new File([new Uint8Array(sizeBytes)], name, { type: "application/octet-stream" });
+}
+
+describe("ComposeModal", () => {
+  it("disables Send and shows an error when attachments exceed 40MB combined", () => {
+    render(<ComposeModal onSend={vi.fn()} />);
+    const input = screen.getByLabelText(/attach/i) as HTMLInputElement;
+    // 32MB of raw bytes is under the naive 40MB raw-byte cap, but base64
+    // encoding inflates it to ~42.7MB, which the server (send-message.ts)
+    // rejects. This size must trip the client-side error too, or the client
+    // gives false "you're fine" feedback that the server then contradicts.
+    const bigFile = makeFile("big.bin", 32 * 1024 * 1024);
+    fireEvent.change(input, { target: { files: [bigFile] } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/40MB/i);
+    expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
+  });
+
+  it("enables Send once a recipient is present and attachments are within the cap", () => {
+    render(<ComposeModal onSend={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "friend@example.com" } });
+    expect(screen.getByRole("button", { name: /send/i })).not.toBeDisabled();
+  });
+});
