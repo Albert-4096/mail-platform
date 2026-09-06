@@ -33,6 +33,15 @@ describe("TOTP enrollment", () => {
     await expect(confirmTotp({ code })).resolves.not.toThrow();
   });
 
+  it("rejects an incorrect TOTP code and does not complete enrollment", async () => {
+    const { totpURI } = await enrollTotp({ password });
+    const totp = OTPAuth.URI.parse(totpURI);
+    const realCode = totp.generate();
+    const wrongCode = realCode === "000000" ? "111111" : "000000";
+
+    await expect(confirmTotp({ code: wrongCode })).rejects.toThrow();
+  });
+
   it("rejects an unauthenticated enrollment attempt", async () => {
     const { headers } = await import("next/headers");
     vi.mocked(headers).mockResolvedValue(new Headers());

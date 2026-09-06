@@ -25,4 +25,17 @@ describe("MailLayout", () => {
     await MailLayoutFresh({ children: <div /> });
     expect(redirect).toHaveBeenCalledWith("/setup-totp");
   });
+
+  it("renders children without redirecting when TOTP is enabled", async () => {
+    vi.mocked(redirect).mockClear();
+    vi.resetModules();
+    vi.doMock("@/lib/auth", () => ({
+      auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never) } },
+    }));
+    const { default: MailLayoutFresh } = await import("./layout");
+    const children = <div>inbox</div>;
+    const result = await MailLayoutFresh({ children });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(result?.props.children).toBe(children);
+  });
 });
