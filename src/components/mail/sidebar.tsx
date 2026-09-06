@@ -1,5 +1,7 @@
 "use client";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export interface SidebarLabel {
   id: string;
@@ -12,9 +14,20 @@ export interface SidebarProps {
   activeLabelId: string;
   onSelectLabel: (labelId: string) => void;
   onCompose: () => void;
+  onCreateLabel: (name: string) => void;
 }
 
-export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose }: SidebarProps) {
+export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel }: SidebarProps) {
+  const [newLabelName, setNewLabelName] = useState("");
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newLabelName.trim();
+    if (!trimmed) return;
+    onCreateLabel(trimmed);
+    setNewLabelName("");
+  }
+
   return (
     <nav aria-label="Mailboxes" className="flex w-56 flex-col gap-2 border-r p-3">
       <Button onClick={onCompose}>Compose</Button>
@@ -30,6 +43,15 @@ export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose }: Sid
           </li>
         ))}
       </ul>
+      <form onSubmit={handleCreate} aria-label="Create label" className="flex gap-1">
+        <Input
+          aria-label="New label name"
+          value={newLabelName}
+          onChange={(e) => setNewLabelName(e.target.value)}
+          placeholder="New label"
+        />
+        <Button type="submit" variant="outline">Add</Button>
+      </form>
     </nav>
   );
 }
