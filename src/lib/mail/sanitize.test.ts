@@ -13,6 +13,13 @@ describe("sanitizeHtml", () => {
   it("keeps ordinary formatting tags", () => {
     expect(sanitizeHtml("<p><strong>Hi</strong></p>")).toContain("<strong>");
   });
+
+  it("strips remote url() references from style attributes", () => {
+    const out = sanitizeHtml(
+      `<div style="background-image:url('https://evil.example/track.png')">hi</div>`
+    );
+    expect(out).not.toContain("evil.example");
+  });
 });
 
 describe("blockRemoteImages / allowRemoteImages", () => {
@@ -30,5 +37,11 @@ describe("blockRemoteImages / allowRemoteImages", () => {
   it("allowRemoteImages reverses blockRemoteImages", () => {
     const original = '<img src="https://example.com/a.png">';
     expect(allowRemoteImages(blockRemoteImages(original))).toBe(original);
+  });
+
+  it("blocks the <img/src=...> whitespace-equivalent bypass form", () => {
+    const blocked = blockRemoteImages('<img/src="https://evil.example/track.png">');
+    expect(blocked).toContain('data-blocked-src="https://evil.example/track.png"');
+    expect(blocked).not.toMatch(/<img[^>]*[\s/]src=/);
   });
 });
