@@ -30,11 +30,14 @@ function signedRequest(body: unknown, id = "msg_" + Math.random().toString(36).s
 }
 
 describe("POST /api/webhooks/resend", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.RESEND_WEBHOOK_SECRET = secret;
     // route.ts awaits/`.catch`s the return value of processInboundEmail, so the mock must
     // resolve like the real (async) function rather than returning undefined.
     processInboundEmailMock.mockReset().mockResolvedValue(undefined);
+    // Clean up webhook events from previous test runs to ensure test isolation
+    // (the shared dev DB persists data across runs, so we must explicitly delete)
+    await db.delete(webhookEvents);
   });
 
   it("accepts a validly signed email.received event and processes it", async () => {
