@@ -11,6 +11,15 @@ export async function GET(req: Request): Promise<Response> {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
+      if (req.signal.aborted) {
+        // The client disconnected while the session lookup above was still
+        // pending. req.signal has already fired its (one-shot) "abort" event,
+        // so a listener attached now via addEventListener("abort", ...) below
+        // would never fire — leaving the mailEvents subscription orphaned
+        // forever. Bail out before subscribing at all.
+        controller.close();
+        return;
+      }
       const listener = (event: MailEvent) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       };

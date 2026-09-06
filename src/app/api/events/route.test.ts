@@ -27,4 +27,26 @@ describe("GET /api/events", () => {
     expect(text).toContain('"type":"new-message"');
     controller.abort();
   });
+
+  it("does not leak a mailEvents listener if the client aborts while the session lookup is still pending", async () => {
+    vi.resetModules();
+    let resolveSession!: (session: { user: { id: string } }) => void;
+    const pendingSession = new Promise<{ user: { id: string } }>((resolve) => {
+      resolveSession = resolve;
+    });
+    vi.doMock("@/lib/auth", () => ({ auth: { api: { getSession: vi.fn().mockReturnValue(pendingSession) } } }));
+    const { GET } = await import("./route");
+    const { mailEvents } = await import("@/lib/events");
+
+    const baseline = mailEvents.listenerCount("event");
+    const controller = new AbortController();
+    const resPromise = GET(new Request("https://localhost/api/events", { signal: controller.signal }));
+
+    // Simulate the client disconnecting before the (still in-flight) session lookup resolves.
+    controller.abort();
+    resolveSession({ user: { id: "admin" } });
+
+    await resPromise;
+    expect(mailEvents.listenerCount("event")).toBe(baseline);
+  });
 });
