@@ -23,7 +23,7 @@ const ComposeInput = z.object({
     filename: z.string(),
     contentType: z.string(),
     content: z.string(),
-  })).default([]),
+  }).strict()).default([]),
 }).strict();
 
 export async function sendMessage(input: unknown): Promise<{ threadId: string; messageId: string }> {

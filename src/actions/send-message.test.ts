@@ -62,6 +62,15 @@ describe("sendMessage", () => {
     ).rejects.toThrow();
   });
 
+  it("rejects an attachment with an unknown field", async () => {
+    await expect(
+      sendMessage({
+        addressId, to: "friend@example.com", subject: "Hi", bodyHtml: "", bodyText: "",
+        attachments: [{ filename: "test.txt", contentType: "text/plain", content: "dGVzdA==", evil: true }],
+      }),
+    ).rejects.toThrow();
+  });
+
   it("rejects attachments over the 40MB cap", async () => {
     const bigContent = Buffer.alloc(41 * 1024 * 1024).toString("base64");
     await expect(
