@@ -13,8 +13,12 @@ export default function SetupPage() {
     e.preventDefault();
     setError(null);
     try {
-      await createAdminAccount({ email, password });
-      router.push("/login");
+      const result = await createAdminAccount({ email, password });
+      if (result.success) {
+        router.push("/login");
+      } else {
+        setError("Setup already completed, or the details you entered were invalid.");
+      }
     } catch {
       setError("Setup already completed, or the details you entered were invalid.");
     }

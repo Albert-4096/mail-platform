@@ -324,3 +324,43 @@ calendar/drive-suite features).
 3. Scope is implementable as a single plan — data model, mail
    semantics, auth, UI, and docker/ops are one cohesive product, not
    independent subsystems requiring separate specs.
+
+**Risk 1 status:** live verification against a real Resend account (Task 15
+Step 5) could not be performed in this worktree — `RESEND_API_KEY` is empty,
+and no real Resend account or verified sending domain has ever been
+connected here. This remains open until the user deploys with real
+credentials and confirms whether Resend honors a caller-supplied
+`Message-Id` header verbatim; the documented fallback (normalized-subject +
+participant-overlap matching, see §3) applies if it does not.
+
+**Manual security sweep (Task 33, run 2026-09-07):** Steps 1–3 were run
+against a local Docker Compose deployment (the same image/topology as Tasks
+31–32) and all three passed:
+1. Unauthenticated sweep — `/mail` → `307` to `/login`; `/api/events` →
+   `401`; `/api/attachments/<uuid>` → `401`. Pass.
+2. Forged webhook signature (`svix-signature: v1,forged`) against
+   `/api/webhooks/resend` → `401`. Pass.
+3. Mass-assignment attempt against `/setup` with extra `isAdmin`/`role`
+   fields — initially failed: a naive raw-JSON POST is blocked by Next.js
+   routing before reaching any application code (a page route with no `POST`
+   handler returns `405`), but a correctly-formed Server Action invocation
+   (the actual reachable attack surface) reached `SetupInput.strict()`,
+   which correctly rejected the extra fields, but the resulting thrown error
+   was converted by Next.js's Server Action protocol into a bare `500` with
+   an opaque digest — not the required generic, non-500 error response.
+   Fixed in `src/app/setup/actions.ts` (`createAdminAccount` now returns a
+   `{ success, error }` result instead of throwing on expected validation
+   failures, so the framework never turns the rejection into a 500) and its
+   caller in `src/app/setup/page.tsx`; a regression test was added in
+   `src/app/setup/actions.test.ts`. Re-verified against a rebuilt image:
+   the same request now returns `200` with `{"success":false,"error":"invalid_input"}`,
+   no stack trace. Pass (after fix).
+
+Step 4 (external header check via `curl -sI https://<real-domain>` and
+https://securityheaders.com) requires the user's real VPS behind their real
+NGINX Proxy Manager deployment with a real public domain, which does not
+exist in this sandboxed worktree, and was not simulated. Once deployed live,
+run `curl -sI https://<real-domain>` and check the same URL at
+https://securityheaders.com, and confirm the CSP, HSTS,
+X-Content-Type-Options, Referrer-Policy, Permissions-Policy, and
+X-Frame-Options headers (added in Task 28) are all present.
