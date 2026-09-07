@@ -34,19 +34,17 @@ RUN apt-get update \
   && addgroup --system --gid 1001 appgroup \
   && adduser --system --uid 1001 --ingroup appgroup appuser
 
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
-COPY --from=deps-prod /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/server.ts ./server.ts
-COPY --from=builder /app/drizzle ./drizzle
-COPY --from=builder /app/src/db ./src/db
-COPY --from=builder /app/src/lib ./src/lib
-COPY docker/entrypoint.sh ./entrypoint.sh
+COPY --chown=appuser:appgroup --from=builder /app/public ./public
+COPY --chown=appuser:appgroup --from=builder /app/.next ./.next
+COPY --chown=appuser:appgroup --from=deps-prod /app/node_modules ./node_modules
+COPY --chown=appuser:appgroup --from=builder /app/package.json ./package.json
+COPY --chown=appuser:appgroup --from=builder /app/server.ts ./server.ts
+COPY --chown=appuser:appgroup --from=builder /app/drizzle ./drizzle
+COPY --chown=appuser:appgroup --from=builder /app/src/db ./src/db
+COPY --chown=appuser:appgroup --from=builder /app/src/lib ./src/lib
+COPY --chown=appuser:appgroup --chmod=755 docker/entrypoint.sh ./entrypoint.sh
 
-RUN chmod +x ./entrypoint.sh \
-  && mkdir -p ./certs ./attachments \
-  && chown -R appuser:appgroup /app
+RUN mkdir -p ./certs ./attachments && chown -R appuser:appgroup ./certs ./attachments
 
 USER appuser
 EXPOSE 3443
