@@ -6,7 +6,7 @@ export function middleware(req: NextRequest): NextResponse {
   const nonce = Buffer.from(bytes).toString("base64");
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "connect-src 'self'",
@@ -15,7 +15,11 @@ export function middleware(req: NextRequest): NextResponse {
     "frame-ancestors 'none'",
   ].join("; ");
 
-  const res = NextResponse.next({ request: { headers: req.headers } });
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
   res.headers.set("Content-Security-Policy", csp);
   res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   res.headers.set("X-Content-Type-Options", "nosniff");
