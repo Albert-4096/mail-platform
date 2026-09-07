@@ -66,7 +66,7 @@ describe("MailPage", () => {
     expect(Buffer.from(call.attachments[0].content, "base64").toString("utf-8")).toBe("hello");
   });
 
-  it("reply is disabled with no thread selected, then wires replyOrForward with the derived from-address and refreshes the thread", async () => {
+  it("reply is disabled with no thread selected, then wires replyOrForward with the resolved addressId and refreshes the thread", async () => {
     getThreadsForLabelMock.mockResolvedValue([
       { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: false, lastMessageAt: "2026-01-01T00:00:00.000Z" },
     ]);
@@ -85,6 +85,7 @@ describe("MailPage", () => {
           bodyText: "hi",
           isRead: true,
           createdAt: "2026-01-01T00:00:00.000Z",
+          attachments: [],
         },
       ],
     });
@@ -107,8 +108,7 @@ describe("MailPage", () => {
     expect(call).toMatchObject({
       parentMessageId: "msg-1",
       mode: "reply",
-      fromAddress: "hello@m.a1024.dev",
-      fromDomain: "m.a1024.dev",
+      addressId: "addr-1",
     });
 
     // Modal closes and the active thread's messages are re-fetched after a successful send.
@@ -135,6 +135,7 @@ describe("MailPage", () => {
           bodyText: "hi",
           isRead: true,
           createdAt: "2026-01-01T00:00:00.000Z",
+          attachments: [],
         },
       ],
     });

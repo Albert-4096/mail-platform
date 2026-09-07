@@ -29,10 +29,11 @@ export interface ComposeSendInput {
 
 export interface ComposeModalProps {
   onSend: (input: ComposeSendInput) => Promise<void>;
+  onClose: () => void;
   addresses: ComposeAddressOption[];
 }
 
-export function ComposeModal({ onSend, addresses }: ComposeModalProps) {
+export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) {
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
   const [addressId, setAddressId] = useState(
@@ -40,6 +41,7 @@ export function ComposeModal({ onSend, addresses }: ComposeModalProps) {
   );
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const editor = useEditor({ extensions: [StarterKit], content: "" });
 
   function handleFiles(selected: FileList | null) {
@@ -49,8 +51,27 @@ export function ComposeModal({ onSend, addresses }: ComposeModalProps) {
     setError(total > RAW_LIMIT ? "Attachments exceed the 40MB combined limit." : null);
   }
 
+  async function handleSend() {
+    setSending(true);
+    setError(null);
+    try {
+      await onSend({
+        addressId,
+        to,
+        subject,
+        bodyHtml: editor?.getHTML() ?? "",
+        bodyText: editor?.getText() ?? "",
+        attachments: files,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send message.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-  const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT;
+  const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT && !sending;
 
   return (
     <div role="dialog" aria-label="Compose message" className="flex flex-col gap-2 p-4">
@@ -67,21 +88,14 @@ export function ComposeModal({ onSend, addresses }: ComposeModalProps) {
         <input aria-label="Attach files" type="file" multiple onChange={(e) => handleFiles(e.target.files)} />
       </label>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button
-        disabled={!canSend}
-        onClick={() =>
-          onSend({
-            addressId,
-            to,
-            subject,
-            bodyHtml: editor?.getHTML() ?? "",
-            bodyText: editor?.getText() ?? "",
-            attachments: files,
-          })
-        }
-      >
-        Send
-      </Button>
+      <div className="flex gap-2">
+        <Button disabled={!canSend} onClick={() => void handleSend()}>
+          {sending ? "Sending…" : "Send"}
+        </Button>
+        <Button variant="outline" onClick={onClose} disabled={sending}>
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }

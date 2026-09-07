@@ -8,7 +8,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { getAddresses, getLabels, getThreadsForLabel, getThreadWithMessages } from "./mail-queries";
 import { db } from "@/db/client";
-import { domains, addresses, labels, threads, messages, messageLabels } from "@/db/schema";
+import { domains, addresses, labels, threads, messages, messageLabels, attachments } from "@/db/schema";
 
 describe("mail-queries", () => {
   beforeEach(async () => {
@@ -141,11 +141,18 @@ describe("mail-queries", () => {
         createdAt: new Date("2026-01-02T00:00:00Z"),
       }).returning();
 
+      const [attachment] = await db.insert(attachments).values({
+        messageId: first!.id, filename: "invoice.pdf", contentType: "application/pdf",
+        sizeBytes: 100, storagePath: "x/invoice.pdf",
+      }).returning();
+
       const result = await getThreadWithMessages({ threadId: thread!.id });
 
       expect(result.id).toBe(thread!.id);
       expect(result.messages.map((m) => m.id)).toEqual([first!.id, second!.id]);
       expect(result.messages[1]).toMatchObject({ bodyHtml: "<p>2</p>", direction: "outbound" });
+      expect(result.messages[0]!.attachments).toEqual([{ id: attachment!.id, filename: "invoice.pdf" }]);
+      expect(result.messages[1]!.attachments).toEqual([]);
     });
 
     it("rejects a non-uuid threadId", async () => {

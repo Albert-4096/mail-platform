@@ -79,6 +79,11 @@ export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[
   }));
 }
 
+export interface ThreadMessageAttachment {
+  id: string;
+  filename: string;
+}
+
 export interface ThreadMessageDetail {
   id: string;
   direction: "inbound" | "outbound";
@@ -90,6 +95,7 @@ export interface ThreadMessageDetail {
   bodyText: string;
   isRead: boolean;
   createdAt: string;
+  attachments: ThreadMessageAttachment[];
 }
 
 export interface ThreadWithMessages {
@@ -106,7 +112,7 @@ export async function getThreadWithMessages(input: unknown): Promise<ThreadWithM
 
   const thread = await db.query.threads.findFirst({
     where: eq(threads.id, parsedThreadId),
-    with: { messages: { orderBy: [asc(messages.createdAt)] } },
+    with: { messages: { orderBy: [asc(messages.createdAt)], with: { attachments: true } } },
   });
   if (!thread) throw new Error("thread_not_found");
 
@@ -124,6 +130,7 @@ export async function getThreadWithMessages(input: unknown): Promise<ThreadWithM
       bodyText: m.bodyText,
       isRead: m.isRead,
       createdAt: m.createdAt.toISOString(),
+      attachments: m.attachments.map((a) => ({ id: a.id, filename: a.filename })),
     })),
   };
 }

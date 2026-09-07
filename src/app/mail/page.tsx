@@ -80,8 +80,6 @@ export default function MailPage() {
   }
 
   const lastMessage = activeThreadMessages.at(-1);
-  const activeMessageHtml = lastMessage?.bodyHtml ?? "";
-  const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
 
   return (
     <>
@@ -108,11 +106,14 @@ export default function MailPage() {
             Forward
           </Button>
         </div>
-        <ReadingPane html={activeMessageHtml} hasBlockedImages={activeMessageHtml.includes("data-blocked-src")} />
+        <ReadingPane
+          messages={activeThreadMessages.map((m) => ({ id: m.id, html: m.bodyHtml, attachments: m.attachments }))}
+        />
       </div>
       {composing && (
         <ComposeModal
           addresses={addresses}
+          onClose={() => setComposing(false)}
           onSend={async (input) => {
             const attachments = await Promise.all(input.attachments.map(encodeAttachment));
             await sendMessage({
@@ -130,13 +131,18 @@ export default function MailPage() {
       {replyForwardMode && lastMessage && (
         <ReplyForwardModal
           mode={replyForwardMode}
+          addresses={addresses}
+          parentMessage={{
+            fromAddress: lastMessage.fromAddress,
+            createdAt: lastMessage.createdAt,
+            bodyHtml: lastMessage.bodyHtml,
+          }}
           onClose={() => setReplyForwardMode(null)}
           onSend={async (input) => {
             await replyOrForward({
               parentMessageId: lastMessage.id,
               mode: replyForwardMode,
-              fromAddress: defaultAddress?.label ?? "",
-              fromDomain: defaultAddress?.label.split("@")[1] ?? "",
+              addressId: input.addressId,
               additionalTo: input.additionalTo,
               bodyHtml: input.bodyHtml,
               bodyText: input.bodyText,
