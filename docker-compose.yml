@@ -6,16 +6,42 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     networks:
       - internal
 
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - postgres
+    volumes:
+      - attachments-data:/app/attachments
+      - certs-data:/app/certs
+    # Loopback-only by default: the exact NGINX Proxy Manager topology (same host vs.
+    # separate host, same Docker network vs. not) isn't confirmed yet (spec §8, open
+    # risk #2), so this binds only to the host's loopback interface rather than all
+    # interfaces — the app is never directly internet-reachable regardless of firewall
+    # state or NPM's exact setup, while still being reachable by an NPM instance on the
+    # same host (bare-metal or host-networked). If NPM instead runs as a separate Docker
+    # Compose project on its own custom network, remove this port publish entirely and
+    # attach `app` to NPM's network as an `external: true` network so NPM can reach it by
+    # container name — that requires knowing NPM's actual network name, not available here.
+    ports:
+      - "127.0.0.1:3443:3443"
+    networks:
+      - internal
+      - default
+
 networks:
   internal:
-    internal: false
+    internal: true
 
 volumes:
   db-data:
+  attachments-data:
+  certs-data:
