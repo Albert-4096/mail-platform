@@ -46,6 +46,7 @@ describe("findMatchingThread", () => {
     const result = findMatchingThread(
       { inReplyTo: "<parent@example.com>", references: null, subject: "Re: Hello", from: "x@example.com", to: ["a@example.com"], receivedAt: new Date() },
       candidates,
+      [],
     );
     expect(result).toBe("thread-A");
   });
@@ -55,6 +56,7 @@ describe("findMatchingThread", () => {
     const result = findMatchingThread(
       { inReplyTo: null, references: "<other@example.com> <mid@example.com>", subject: "Re: Hello", from: "x@example.com", to: ["a@example.com"], receivedAt: new Date() },
       candidates,
+      [],
     );
     expect(result).toBe("thread-B");
   });
@@ -78,6 +80,7 @@ describe("findMatchingThread", () => {
         receivedAt: new Date("2026-01-02T00:00:00Z"),
       },
       candidates,
+      [],
     );
     expect(result).toBe("thread-C");
   });
@@ -101,6 +104,7 @@ describe("findMatchingThread", () => {
         receivedAt: new Date("2026-01-02T00:00:00Z"),
       },
       candidates,
+      [],
     );
     expect(result).toBeNull();
   });
@@ -124,6 +128,7 @@ describe("findMatchingThread", () => {
         receivedAt: new Date("2026-01-02T00:00:00Z"),
       },
       candidates,
+      [],
     );
     expect(result).toBeNull();
   });
@@ -132,7 +137,60 @@ describe("findMatchingThread", () => {
     const result = findMatchingThread(
       { inReplyTo: null, references: null, subject: "Completely new", from: "x@example.com", to: ["y@example.com"], receivedAt: new Date() },
       [],
+      [],
     );
     expect(result).toBeNull();
+  });
+
+  it("does not graft an inbound message into an unrelated thread via the shared mailbox address alone", () => {
+    // Both the inbound message and the candidate share only the mailbox's own address
+    // ("me@m.a1024.dev") — no genuine external participant overlap. Without excluding
+    // owned addresses from the overlap check, this would incorrectly match on the
+    // subject line alone (a thread-injection vector).
+    const candidates = [makeMessage({
+      messageIdHeader: "<unrelated@example.com>",
+      threadId: "thread-F",
+      subject: "Invoice",
+      fromAddress: "someone-else@example.com",
+      toAddresses: ["me@m.a1024.dev"],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    })];
+    const result = findMatchingThread(
+      {
+        inReplyTo: null,
+        references: null,
+        subject: "Re: Invoice",
+        from: "attacker@example.com",
+        to: ["me@m.a1024.dev"],
+        receivedAt: new Date("2026-01-02T00:00:00Z"),
+      },
+      candidates,
+      ["me@m.a1024.dev"],
+    );
+    expect(result).toBeNull();
+  });
+
+  it("still matches when an actual external participant overlaps, after excluding owned addresses", () => {
+    const candidates = [makeMessage({
+      messageIdHeader: "<unrelated@example.com>",
+      threadId: "thread-G",
+      subject: "Invoice",
+      fromAddress: "vendor@example.com",
+      toAddresses: ["me@m.a1024.dev"],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    })];
+    const result = findMatchingThread(
+      {
+        inReplyTo: null,
+        references: null,
+        subject: "Re: Invoice",
+        from: "vendor@example.com",
+        to: ["me@m.a1024.dev"],
+        receivedAt: new Date("2026-01-02T00:00:00Z"),
+      },
+      candidates,
+      ["me@m.a1024.dev"],
+    );
+    expect(result).toBe("thread-G");
   });
 });

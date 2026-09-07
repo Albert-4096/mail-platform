@@ -55,6 +55,15 @@ export async function processInboundEmail(data: InboundWebhookData): Promise<voi
     ccAddresses: row.ccAddresses.map((a) => a.toLowerCase()),
   }));
 
+  // Exclude the mailbox's own configured addresses from the participant-overlap
+  // fallback match (see threading.ts's findMatchingThread doc comment) — otherwise
+  // the shared "to" address that's present on every thread makes the overlap check
+  // a no-op, letting a spoofed subject line graft a message into any thread.
+  const ownAddressRows = await db.query.addresses.findMany({ with: { domain: true } });
+  const ownAddresses = ownAddressRows
+    .filter((a) => a.domain)
+    .map((a) => `${a.localPart}@${a.domain!.hostname}`.toLowerCase());
+
   let threadId = findMatchingThread(
     {
       inReplyTo: data.in_reply_to ?? null,
@@ -65,6 +74,7 @@ export async function processInboundEmail(data: InboundWebhookData): Promise<voi
       receivedAt: new Date(data.created_at),
     },
     candidates,
+    ownAddresses,
   );
 
   if (!threadId) {
