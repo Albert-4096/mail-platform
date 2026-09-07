@@ -38,7 +38,7 @@ function MessageBlock({ message }: { message: ReadingPaneMessage }) {
         data-testid="message-frame"
         sandbox=""
         srcDoc={displayHtml}
-        className="h-96 w-full border-0"
+        className="h-96 w-full border-0 bg-white"
       />
       {message.attachments.length > 0 && (
         <ul className="flex flex-wrap gap-2">
