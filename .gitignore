@@ -46,3 +46,7 @@ next-env.d.ts
 certs/
 /attachments/
 *.pem
+
+# Next.js dev-server-generated, not project docs
+/CLAUDE.md
+/AGENTS.md
