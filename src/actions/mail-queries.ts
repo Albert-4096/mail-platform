@@ -3,7 +3,7 @@ import { z } from "zod";
 import { eq, inArray, asc, desc } from "drizzle-orm";
 import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
-import { labels, messages, messageLabels, threads } from "@/db/schema";
+import { labels, messages, messageLabels, threads, addresses } from "@/db/schema";
 
 export interface AddressOption {
   id: string;
@@ -51,11 +51,24 @@ export interface ThreadSummary {
   lastMessageAt: string;
 }
 
-const GetThreadsForLabelInput = z.object({ labelId: z.string().uuid() }).strict();
+// "address" narrows to threads with a message naming that address in from/to/cc
+// (switching to one address, like switching Gmail accounts). "unassigned" narrows
+// to inbound messages addressed to a local-part at one of your domains that has
+// no registered address — i.e. mail caught by Resend's domain-wide catch-all that
+// you haven't explicitly set up yet.
+const AddressFilter = z.union([
+  z.object({ type: z.literal("address"), addressId: z.string().uuid() }),
+  z.object({ type: z.literal("unassigned") }),
+]);
+
+const GetThreadsForLabelInput = z.object({
+  labelId: z.string().uuid(),
+  addressFilter: AddressFilter.optional(),
+}).strict();
 
 export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[]> {
   await requireVerifiedSession();
-  const { labelId: parsedLabelId } = GetThreadsForLabelInput.parse(input);
+  const { labelId: parsedLabelId, addressFilter } = GetThreadsForLabelInput.parse(input);
 
   const labeledMessages = await db.query.messageLabels.findMany({
     where: eq(messageLabels.labelId, parsedLabelId),
@@ -70,13 +83,53 @@ export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[
     with: { messages: { orderBy: [desc(messages.createdAt)] } },
   });
 
-  return rows.map((t) => ({
+  const filtered = addressFilter ? await applyAddressFilter(rows, addressFilter) : rows;
+
+  return filtered.map((t) => ({
     id: t.id,
     subject: t.subject,
     snippet: t.messages[0]?.snippet ?? "",
     isUnread: t.messages.some((m) => !m.isRead),
     lastMessageAt: t.lastMessageAt.toISOString(),
   }));
+}
+
+async function applyAddressFilter<T extends { messages: { direction: string; fromAddress: string; toAddresses: string[]; ccAddresses: string[] }[] }>(
+  rows: T[],
+  filter: z.infer<typeof AddressFilter>,
+): Promise<T[]> {
+  if (filter.type === "address") {
+    const target = await db.query.addresses.findFirst({
+      where: eq(addresses.id, filter.addressId),
+      with: { domain: true },
+    });
+    if (!target?.domain) throw new Error("address_not_found");
+    const email = `${target.localPart}@${target.domain.hostname}`.toLowerCase();
+
+    return rows.filter((t) => t.messages.some((m) =>
+      m.fromAddress.toLowerCase() === email
+      || m.toAddresses.some((a) => a.toLowerCase() === email)
+      || m.ccAddresses.some((a) => a.toLowerCase() === email),
+    ));
+  }
+
+  const [domainRows, addressRows] = await Promise.all([
+    db.query.domains.findMany(),
+    db.query.addresses.findMany({ with: { domain: true } }),
+  ]);
+  const ownedHostnames = new Set(domainRows.map((d) => d.hostname.toLowerCase()));
+  const ownedAddresses = new Set(
+    addressRows.filter((a) => a.domain).map((a) => `${a.localPart}@${a.domain!.hostname}`.toLowerCase()),
+  );
+  const isUnassigned = (email: string) => {
+    const lower = email.toLowerCase();
+    const hostname = lower.split("@")[1];
+    return hostname !== undefined && ownedHostnames.has(hostname) && !ownedAddresses.has(lower);
+  };
+
+  return rows.filter((t) => t.messages.some((m) =>
+    m.direction === "inbound" && [...m.toAddresses, ...m.ccAddresses].some(isUnassigned),
+  ));
 }
 
 export interface ThreadMessageAttachment {

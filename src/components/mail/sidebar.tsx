@@ -1,13 +1,19 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Archive, Inbox, Send, SquarePen, Tag, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, Inbox, Send, Settings, SquarePen, Tag, Trash2, type LucideIcon } from "lucide-react";
 
 export interface SidebarLabel {
   id: string;
   name: string;
   isSystem: boolean;
+}
+
+export interface SidebarAddressOption {
+  id: string;
+  label: string;
 }
 
 export interface SidebarProps {
@@ -17,6 +23,9 @@ export interface SidebarProps {
   onCompose: () => void;
   onCreateLabel: (name: string) => void;
   accountLabel?: string;
+  addresses: SidebarAddressOption[];
+  addressFilter: string;
+  onSelectAddressFilter: (value: string) => void;
 }
 
 const SYSTEM_LABEL_ICONS: Record<string, LucideIcon> = {
@@ -26,7 +35,10 @@ const SYSTEM_LABEL_ICONS: Record<string, LucideIcon> = {
   Trash: Trash2,
 };
 
-export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel, accountLabel }: SidebarProps) {
+export function Sidebar({
+  labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel, accountLabel,
+  addresses, addressFilter, onSelectAddressFilter,
+}: SidebarProps) {
   const [newLabelName, setNewLabelName] = useState("");
 
   function handleCreate(e: React.FormEvent) {
@@ -42,14 +54,30 @@ export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCre
       aria-label="Mailboxes"
       className="flex h-full w-64 flex-col gap-6 border-r border-sidebar-border bg-sidebar p-4 text-sidebar-foreground"
     >
-      {accountLabel ? (
-        <div className="flex items-center gap-3 border-b border-sidebar-border pb-4">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-            {accountLabel.charAt(0).toUpperCase()}
-          </span>
-          <span className="truncate text-sm">{accountLabel}</span>
-        </div>
-      ) : null}
+      <div className="flex items-center gap-3 border-b border-sidebar-border pb-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+          {(accountLabel ?? "?").charAt(0).toUpperCase()}
+        </span>
+        <select
+          aria-label="Switch inbox"
+          value={addressFilter}
+          onChange={(e) => onSelectAddressFilter(e.target.value)}
+          className="h-9 w-full truncate rounded-lg border border-transparent bg-transparent text-sm focus:border-input focus:outline-none"
+        >
+          <option value="all">All addresses</option>
+          {addresses.map((a) => (
+            <option key={a.id} value={a.id}>{a.label}</option>
+          ))}
+          <option value="unassigned">Unassigned</option>
+        </select>
+        <Link
+          href="/mail/settings"
+          aria-label="Mail settings"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-sidebar-foreground/70 hover:bg-sidebar-accent/50"
+        >
+          <Settings className="size-4" />
+        </Link>
+      </div>
 
       <Button onClick={onCompose} className="w-full rounded-full">
         <SquarePen />

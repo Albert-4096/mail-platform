@@ -123,6 +123,63 @@ describe("mail-queries", () => {
       const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
       await expect(getThreadsForLabel({ labelId: label!.id })).rejects.toThrow("unauthorized");
     });
+
+    it("filters to threads naming the given address in from/to/cc", async () => {
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      const [domain] = await db.insert(domains).values({ hostname: "alberyt.xyz", displayName: "Alberyt" }).returning();
+      const [address] = await db.insert(addresses).values({
+        domainId: domain!.id, localPart: "albert", displayName: "Albert",
+      }).returning();
+
+      const [matching] = await db.insert(threads).values({ subject: "To albert" }).returning();
+      const [matchingMsg] = await db.insert(messages).values({
+        threadId: matching!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: ["albert@alberyt.xyz"], ccAddresses: [], subject: "To albert", bodyHtml: "", bodyText: "",
+        snippet: "", status: "received", messageIdHeader: "<m1@example.com>",
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: matchingMsg!.id, labelId: label!.id });
+
+      const [other] = await db.insert(threads).values({ subject: "To admin" }).returning();
+      const [otherMsg] = await db.insert(messages).values({
+        threadId: other!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: ["admin@alberyt.xyz"], ccAddresses: [], subject: "To admin", bodyHtml: "", bodyText: "",
+        snippet: "", status: "received", messageIdHeader: "<m2@example.com>",
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: otherMsg!.id, labelId: label!.id });
+
+      const result = await getThreadsForLabel({
+        labelId: label!.id,
+        addressFilter: { type: "address", addressId: address!.id },
+      });
+
+      expect(result).toEqual([expect.objectContaining({ id: matching!.id })]);
+    });
+
+    it("filters to unassigned catch-all mail for a known domain with no matching address", async () => {
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      const [domain] = await db.insert(domains).values({ hostname: "alberyt.xyz", displayName: "Alberyt" }).returning();
+      await db.insert(addresses).values({ domainId: domain!.id, localPart: "albert", displayName: "Albert" });
+
+      const [unassigned] = await db.insert(threads).values({ subject: "Catch-all" }).returning();
+      const [unassignedMsg] = await db.insert(messages).values({
+        threadId: unassigned!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: ["random12345@alberyt.xyz"], ccAddresses: [], subject: "Catch-all", bodyHtml: "", bodyText: "",
+        snippet: "", status: "received", messageIdHeader: "<m3@example.com>",
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: unassignedMsg!.id, labelId: label!.id });
+
+      const [known] = await db.insert(threads).values({ subject: "Known" }).returning();
+      const [knownMsg] = await db.insert(messages).values({
+        threadId: known!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: ["albert@alberyt.xyz"], ccAddresses: [], subject: "Known", bodyHtml: "", bodyText: "",
+        snippet: "", status: "received", messageIdHeader: "<m4@example.com>",
+      }).returning();
+      await db.insert(messageLabels).values({ messageId: knownMsg!.id, labelId: label!.id });
+
+      const result = await getThreadsForLabel({ labelId: label!.id, addressFilter: { type: "unassigned" } });
+
+      expect(result).toEqual([expect.objectContaining({ id: unassigned!.id })]);
+    });
   });
 
   describe("getThreadWithMessages", () => {

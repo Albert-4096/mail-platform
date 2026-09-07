@@ -28,9 +28,14 @@ export default function MailPage() {
   const [addresses, setAddresses] = useState<ComposeAddressOption[]>([]);
   const [composing, setComposing] = useState(false);
   const [replyForwardMode, setReplyForwardMode] = useState<ReplyForwardMode | null>(null);
+  const [addressFilter, setAddressFilter] = useState("all");
 
-  const refreshThreads = useCallback(async (labelId: string) => {
-    const result = await getThreadsForLabel({ labelId });
+  const refreshThreads = useCallback(async (labelId: string, filter: string) => {
+    const addressFilterInput =
+      filter === "all" ? undefined
+      : filter === "unassigned" ? { type: "unassigned" as const }
+      : { type: "address" as const, addressId: filter };
+    const result = await getThreadsForLabel({ labelId, addressFilter: addressFilterInput });
     setThreads(result);
   }, []);
 
@@ -58,16 +63,21 @@ export default function MailPage() {
       const inbox = result.find((l) => l.name === "Inbox");
       if (inbox) {
         setActiveLabelId(inbox.id);
-        void refreshThreads(inbox.id);
+        void refreshThreads(inbox.id, "all");
       }
     });
   }, [refreshLabels, refreshThreads]);
 
   useMailEvents(
     useCallback(() => {
-      if (activeLabelId) void refreshThreads(activeLabelId);
-    }, [activeLabelId, refreshThreads]),
+      if (activeLabelId) void refreshThreads(activeLabelId, addressFilter);
+    }, [activeLabelId, addressFilter, refreshThreads]),
   );
+
+  function handleSelectAddressFilter(filter: string) {
+    setAddressFilter(filter);
+    if (activeLabelId) void refreshThreads(activeLabelId, filter);
+  }
 
   async function handleSelectThread(threadId: string) {
     setActiveThreadId(threadId);
@@ -90,11 +100,14 @@ export default function MailPage() {
         activeLabelId={activeLabelId}
         onSelectLabel={(labelId) => {
           setActiveLabelId(labelId);
-          void refreshThreads(labelId);
+          void refreshThreads(labelId, addressFilter);
         }}
         onCompose={() => setComposing(true)}
         onCreateLabel={(name) => void handleCreateLabel(name)}
         accountLabel={primaryAddress?.label}
+        addresses={addresses}
+        addressFilter={addressFilter}
+        onSelectAddressFilter={handleSelectAddressFilter}
       />
       <ThreadList
         threads={threads}
