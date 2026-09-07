@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { randomBytes } from "node:crypto";
 
 export function middleware(req: NextRequest): NextResponse {
-  const nonce = randomBytes(16).toString("base64");
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const nonce = Buffer.from(bytes).toString("base64");
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,

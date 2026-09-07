@@ -22,4 +22,14 @@ describe("security headers middleware", () => {
     expect(scriptSrcMatch![0]).not.toContain("unsafe-inline");
     expect(scriptSrcMatch![0]).not.toContain("unsafe-eval");
   });
+
+  it("generates a fresh random nonce on every call", () => {
+    const req1 = new NextRequest("https://localhost:3443/mail");
+    const req2 = new NextRequest("https://localhost:3443/mail");
+    const nonce1 = middleware(req1).headers.get("x-nonce");
+    const nonce2 = middleware(req2).headers.get("x-nonce");
+    expect(nonce1).toBeTruthy();
+    expect(nonce2).toBeTruthy();
+    expect(nonce1).not.toBe(nonce2);
+  });
 });
