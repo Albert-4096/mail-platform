@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Archive, Inbox, Send, SquarePen, Tag, Trash2, type LucideIcon } from "lucide-react";
 
 export interface SidebarLabel {
   id: string;
@@ -15,9 +16,17 @@ export interface SidebarProps {
   onSelectLabel: (labelId: string) => void;
   onCompose: () => void;
   onCreateLabel: (name: string) => void;
+  accountLabel?: string;
 }
 
-export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel }: SidebarProps) {
+const SYSTEM_LABEL_ICONS: Record<string, LucideIcon> = {
+  Inbox: Inbox,
+  Sent: Send,
+  Archive: Archive,
+  Trash: Trash2,
+};
+
+export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel, accountLabel }: SidebarProps) {
   const [newLabelName, setNewLabelName] = useState("");
 
   function handleCreate(e: React.FormEvent) {
@@ -29,28 +38,57 @@ export function Sidebar({ labels, activeLabelId, onSelectLabel, onCompose, onCre
   }
 
   return (
-    <nav aria-label="Mailboxes" className="flex w-56 flex-col gap-2 border-r p-3">
-      <Button onClick={onCompose}>Compose</Button>
+    <nav
+      aria-label="Mailboxes"
+      className="flex h-full w-64 flex-col gap-6 border-r border-sidebar-border bg-sidebar p-4 text-sidebar-foreground"
+    >
+      {accountLabel ? (
+        <div className="flex items-center gap-3 border-b border-sidebar-border pb-4">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+            {accountLabel.charAt(0).toUpperCase()}
+          </span>
+          <span className="truncate text-sm">{accountLabel}</span>
+        </div>
+      ) : null}
+
+      <Button onClick={onCompose} className="w-full rounded-full">
+        <SquarePen />
+        Compose mail
+      </Button>
+
       <ul className="flex flex-col gap-1">
-        {labels.map((label) => (
-          <li key={label.id}>
-            <button
-              className={`w-full rounded px-2 py-1 text-left ${label.id === activeLabelId ? "bg-muted font-medium" : ""}`}
-              onClick={() => onSelectLabel(label.id)}
-            >
-              {label.name}
-            </button>
-          </li>
-        ))}
+        {labels.map((label) => {
+          const Icon = SYSTEM_LABEL_ICONS[label.name] ?? Tag;
+          const isActive = label.id === activeLabelId;
+          return (
+            <li key={label.id}>
+              <button
+                type="button"
+                onClick={() => onSelectLabel(label.id)}
+                className={`flex w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors ${
+                  isActive
+                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50"
+                }`}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span>{label.name}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      <form onSubmit={handleCreate} aria-label="Create label" className="flex gap-1">
+
+      <form onSubmit={handleCreate} aria-label="Create label" className="mt-auto flex gap-1.5">
         <Input
           aria-label="New label name"
           value={newLabelName}
           onChange={(e) => setNewLabelName(e.target.value)}
           placeholder="New label"
         />
-        <Button type="submit" variant="outline">Add</Button>
+        <Button type="submit" variant="outline" size="sm">
+          Add
+        </Button>
       </form>
     </nav>
   );

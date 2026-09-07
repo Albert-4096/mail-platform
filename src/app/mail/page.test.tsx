@@ -47,7 +47,7 @@ describe("MailPage", () => {
     // Compose — ComposeModal picks its default address from the addresses
     // prop at mount time, so it must already be populated by then.
     await waitFor(() => expect(getAddressesMock).toHaveBeenCalled());
-    await screen.findByText("Inbox");
+    await screen.findByRole("button", { name: "Inbox" });
 
     fireEvent.click(screen.getByRole("button", { name: /compose/i }));
 
@@ -91,7 +91,7 @@ describe("MailPage", () => {
     });
 
     render(<MailPage />);
-    await screen.findByText("Inbox");
+    await screen.findByRole("button", { name: "Inbox" });
 
     expect(screen.getByRole("button", { name: "Reply" })).toBeDisabled();
 
@@ -141,7 +141,7 @@ describe("MailPage", () => {
     });
 
     render(<MailPage />);
-    await screen.findByText("Inbox");
+    await screen.findByRole("button", { name: "Inbox" });
     fireEvent.click(await screen.findByText("Hi there"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Forward" })).not.toBeDisabled());
 

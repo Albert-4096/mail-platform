@@ -80,6 +80,8 @@ export default function MailPage() {
   }
 
   const lastMessage = activeThreadMessages.at(-1);
+  const primaryAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
+  const activeLabel = labels.find((l) => l.id === activeLabelId);
 
   return (
     <>
@@ -92,10 +94,16 @@ export default function MailPage() {
         }}
         onCompose={() => setComposing(true)}
         onCreateLabel={(name) => void handleCreateLabel(name)}
+        accountLabel={primaryAddress?.label}
       />
-      <ThreadList threads={threads} activeThreadId={activeThreadId} onSelectThread={handleSelectThread} />
+      <ThreadList
+        threads={threads}
+        activeThreadId={activeThreadId}
+        onSelectThread={handleSelectThread}
+        title={activeLabel?.name}
+      />
       <div className="flex flex-1 flex-col">
-        <div className="flex gap-2 border-b p-2">
+        <div className="flex gap-2 border-b p-3">
           <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("reply")}>
             Reply
           </Button>

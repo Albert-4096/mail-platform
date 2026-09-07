@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { X, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -74,27 +75,55 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
   const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT && !sending;
 
   return (
-    <div role="dialog" aria-label="Compose message" className="flex flex-col gap-2 p-4">
-      <select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)}>
-        {addresses.map((a) => (
-          <option key={a.id} value={a.id}>{a.label}</option>
-        ))}
-      </select>
-      <Input aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />
-      <Input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" />
-      <EditorContent editor={editor} />
-      <label className="text-sm">
-        Attach files
-        <input aria-label="Attach files" type="file" multiple onChange={(e) => handleFiles(e.target.files)} />
-      </label>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <div className="flex gap-2">
-        <Button disabled={!canSend} onClick={() => void handleSend()}>
-          {sending ? "Sending…" : "Send"}
-        </Button>
-        <Button variant="outline" onClick={onClose} disabled={sending}>
-          Cancel
-        </Button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div
+        role="dialog"
+        aria-label="Compose message"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b p-4">
+          <h2 className="text-sm font-semibold">New message</h2>
+          <Button variant="ghost" size="icon-sm" onClick={onClose}>
+            <X />
+          </Button>
+        </div>
+        <div className="overflow-y-auto p-5 space-y-3">
+          <select
+            aria-label="From"
+            value={addressId}
+            onChange={(e) => setAddressId(e.target.value)}
+            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          >
+            {addresses.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          <Input aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />
+          <Input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" />
+          <div className="min-h-[160px] rounded-lg border border-input bg-background p-3 text-sm focus-within:ring-2 focus-within:ring-ring">
+            <EditorContent editor={editor} className="prose prose-sm max-w-none focus:outline-none" />
+          </div>
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+            <Paperclip className="size-4" />
+            Attach files
+            <input
+              aria-label="Attach files"
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => handleFiles(e.target.files)}
+            />
+          </label>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t p-4">
+          <Button disabled={!canSend} onClick={() => void handleSend()}>
+            {sending ? "Sending…" : "Send"}
+          </Button>
+          <Button variant="outline" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+        </div>
       </div>
     </div>
   );

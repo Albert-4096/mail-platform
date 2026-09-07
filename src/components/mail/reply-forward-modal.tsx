@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ComposeAddressOption } from "@/components/mail/compose-modal";
@@ -84,24 +85,45 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
   }
 
   return (
-    <div role="dialog" aria-label={TITLES[mode]} className="flex flex-col gap-2 p-4">
-      <select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)}>
-        {addresses.map((a) => (
-          <option key={a.id} value={a.id}>{a.label}</option>
-        ))}
-      </select>
-      {mode === "forward" && (
-        <Input aria-label="To" value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} placeholder="To" />
-      )}
-      <EditorContent editor={editor} />
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <div className="flex gap-2">
-        <Button disabled={!canSend} onClick={() => void handleSend()}>
-          {sending ? "Sending…" : "Send"}
-        </Button>
-        <Button variant="outline" onClick={onClose} disabled={sending}>
-          Cancel
-        </Button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div
+        role="dialog"
+        aria-label={TITLES[mode]}
+        className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b p-4">
+          <h2 className="text-sm font-semibold">{TITLES[mode]}</h2>
+          <Button variant="ghost" size="icon-sm" onClick={onClose}>
+            <X />
+          </Button>
+        </div>
+        <div className="overflow-y-auto p-5 space-y-3">
+          <select
+            aria-label="From"
+            value={addressId}
+            onChange={(e) => setAddressId(e.target.value)}
+            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          >
+            {addresses.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          {mode === "forward" && (
+            <Input aria-label="To" value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} placeholder="To" />
+          )}
+          <div className="min-h-[160px] rounded-lg border border-input bg-background p-3 text-sm focus-within:ring-2 focus-within:ring-ring">
+            <EditorContent editor={editor} className="prose prose-sm max-w-none focus:outline-none" />
+          </div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t p-4">
+          <Button disabled={!canSend} onClick={() => void handleSend()}>
+            {sending ? "Sending…" : "Send"}
+          </Button>
+          <Button variant="outline" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+        </div>
       </div>
     </div>
   );
