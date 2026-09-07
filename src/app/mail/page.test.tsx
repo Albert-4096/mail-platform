@@ -22,6 +22,9 @@ vi.mock("@/actions/send-message", () => ({ sendMessage: sendMessageMock }));
 const createLabelMock = vi.hoisted(() => vi.fn());
 vi.mock("@/actions/labels", () => ({ createLabel: createLabelMock }));
 
+const replyOrForwardMock = vi.hoisted(() => vi.fn());
+vi.mock("@/actions/reply-or-forward", () => ({ replyOrForward: replyOrForwardMock }));
+
 import MailPage from "./page";
 
 describe("MailPage", () => {
@@ -34,6 +37,7 @@ describe("MailPage", () => {
     getThreadWithMessagesMock.mockReset();
     sendMessageMock.mockReset().mockResolvedValue({ threadId: "t1", messageId: "m1" });
     createLabelMock.mockReset();
+    replyOrForwardMock.mockReset().mockResolvedValue({ threadId: "t1", messageId: "m2" });
   });
 
   it("base64-encodes a selected attachment and includes it in the sendMessage call, not an empty array", async () => {
@@ -60,5 +64,94 @@ describe("MailPage", () => {
     expect(call.attachments).toHaveLength(1);
     expect(call.attachments[0]).toMatchObject({ filename: "greeting.txt", contentType: "text/plain" });
     expect(Buffer.from(call.attachments[0].content, "base64").toString("utf-8")).toBe("hello");
+  });
+
+  it("reply is disabled with no thread selected, then wires replyOrForward with the derived from-address and refreshes the thread", async () => {
+    getThreadsForLabelMock.mockResolvedValue([
+      { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: false, lastMessageAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    getThreadWithMessagesMock.mockResolvedValue({
+      id: "thread-1",
+      subject: "Hi there",
+      messages: [
+        {
+          id: "msg-1",
+          direction: "inbound",
+          fromAddress: "friend@example.com",
+          toAddresses: ["hello@m.a1024.dev"],
+          ccAddresses: [],
+          subject: "Hi there",
+          bodyHtml: "<p>hi</p>",
+          bodyText: "hi",
+          isRead: true,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    render(<MailPage />);
+    await screen.findByText("Inbox");
+
+    expect(screen.getByRole("button", { name: "Reply" })).toBeDisabled();
+
+    fireEvent.click(await screen.findByText("Hi there"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reply" })).not.toBeDisabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.queryByLabelText("To")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+
+    await waitFor(() => expect(replyOrForwardMock).toHaveBeenCalled());
+    const call = replyOrForwardMock.mock.calls[0]![0];
+    expect(call).toMatchObject({
+      parentMessageId: "msg-1",
+      mode: "reply",
+      fromAddress: "hello@m.a1024.dev",
+      fromDomain: "m.a1024.dev",
+    });
+
+    // Modal closes and the active thread's messages are re-fetched after a successful send.
+    await waitFor(() => expect(getThreadWithMessagesMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("dialog", { name: "Reply" })).not.toBeInTheDocument();
+  });
+
+  it("forward mode passes the entered recipient through as additionalTo", async () => {
+    getThreadsForLabelMock.mockResolvedValue([
+      { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: false, lastMessageAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    getThreadWithMessagesMock.mockResolvedValue({
+      id: "thread-1",
+      subject: "Hi there",
+      messages: [
+        {
+          id: "msg-1",
+          direction: "inbound",
+          fromAddress: "friend@example.com",
+          toAddresses: ["hello@m.a1024.dev"],
+          ccAddresses: [],
+          subject: "Hi there",
+          bodyHtml: "<p>hi</p>",
+          bodyText: "hi",
+          isRead: true,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    render(<MailPage />);
+    await screen.findByText("Inbox");
+    fireEvent.click(await screen.findByText("Hi there"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Forward" })).not.toBeDisabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Forward" }));
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "someone@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+
+    await waitFor(() => expect(replyOrForwardMock).toHaveBeenCalled());
+    expect(replyOrForwardMock.mock.calls[0]![0]).toMatchObject({
+      mode: "forward",
+      additionalTo: "someone@example.com",
+    });
   });
 });
