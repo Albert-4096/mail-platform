@@ -1,0 +1,14 @@
+node_modules
+.git
+.env
+.env.*
+!.env.example
+.next
+.superpowers
+docs
+*.md
+certs
+attachments
+coverage
+.DS_Store
+npm-debug.log*

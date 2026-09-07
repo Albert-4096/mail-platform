@@ -3,10 +3,26 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --legacy-peer-deps
 
+# Production-only dependency install, kept as a separate stage from `deps` (which
+# includes devDependencies needed to run `next build` below) so the runner image
+# never ships vitest/eslint/typescript/drizzle-kit/jsdom etc. (spec §7: build
+# tooling and source don't ship in the runtime image).
+FROM node:22-slim AS deps-prod
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --legacy-peer-deps
+
 FROM node:22-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Next.js's build-time page-data collection imports every route module, which
+# transitively imports src/db/client.ts — it throws if DATABASE_URL is unset,
+# even though no query actually runs at build time (the postgres client
+# connects lazily on first query). This placeholder only needs to be a
+# syntactically valid connection string; it is never connected to during the
+# build and is not present in the final runner image.
+ENV DATABASE_URL=postgres://build:build@127.0.0.1:5432/build_placeholder
 RUN npm run build
 
 FROM node:22-slim AS runner
@@ -20,11 +36,12 @@ RUN apt-get update \
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=deps-prod /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/src/db ./src/db
+COPY --from=builder /app/src/lib ./src/lib
 COPY docker/entrypoint.sh ./entrypoint.sh
 
 RUN chmod +x ./entrypoint.sh \
