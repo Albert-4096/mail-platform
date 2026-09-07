@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db/client";
-import { messages, threads, addresses, domains } from "@/db/schema";
+import { messages, threads, addresses, domains, labels, messageLabels } from "@/db/schema";
 import { generateMessageId } from "@/lib/mail/message-id";
 import { parseAddressList } from "@/lib/mail/addresses";
 import { sendEmailWithRetry } from "@/lib/resend";
@@ -71,6 +71,11 @@ export async function sendMessage(input: unknown): Promise<{ threadId: string; m
     status: "queued",
     messageIdHeader,
   }).returning();
+
+  const sentLabel = await db.query.labels.findFirst({ where: eq(labels.name, "Sent") });
+  if (sentLabel) {
+    await db.insert(messageLabels).values({ messageId: message!.id, labelId: sentLabel.id });
+  }
 
   try {
     const result = await sendEmailWithRetry({

@@ -16,5 +16,8 @@ fi
 echo "Running database migrations..."
 npm run db:migrate
 
+echo "Seeding system labels and default domain/address..."
+npm run db:seed
+
 echo "Starting server..."
 exec npm run start

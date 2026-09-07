@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { auth } from "@/lib/auth";
 import { db } from "@/db/client";
-import { messages, threads, attachments as attachmentsTable } from "@/db/schema";
+import { messages, threads, attachments as attachmentsTable, labels, messageLabels } from "@/db/schema";
 import { buildReplyHeaders, buildForwardSubject } from "@/lib/mail/threading";
 import { generateMessageId } from "@/lib/mail/message-id";
 import { parseAddressList } from "@/lib/mail/addresses";
@@ -100,6 +100,11 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     inReplyToHeader: inReplyTo,
     referencesHeader: references,
   }).returning();
+
+  const sentLabel = await db.query.labels.findFirst({ where: eq(labels.name, "Sent") });
+  if (sentLabel) {
+    await db.insert(messageLabels).values({ messageId: message!.id, labelId: sentLabel.id });
+  }
 
   try {
     const result = await sendEmailWithRetry({
