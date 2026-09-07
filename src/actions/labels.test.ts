@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/auth", () => ({
-  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin" } }) } },
+  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } }) } },
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
 
+import { auth } from "@/lib/auth";
 import { createLabel, deleteLabel, addLabelToMessage, removeLabelFromMessage } from "./labels";
 import { db } from "@/db/client";
 import { labels, messages, threads, messageLabels } from "@/db/schema";
@@ -12,6 +13,7 @@ import { eq, and } from "drizzle-orm";
 
 describe("label actions", () => {
   beforeEach(async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
     await db.delete(labels);
   });
 
@@ -59,5 +61,15 @@ describe("label actions", () => {
       where: and(eq(messageLabels.messageId, message!.id), eq(messageLabels.labelId, label.id)),
     });
     expect(afterRemove).toHaveLength(0);
+  });
+
+  it("rejects when there is no session", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+    await expect(createLabel({ name: "Work" })).rejects.toThrow("unauthorized");
+  });
+
+  it("rejects when the session exists but TOTP is not verified", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never);
+    await expect(createLabel({ name: "Work" })).rejects.toThrow("unauthorized");
   });
 });

@@ -12,7 +12,7 @@ import { domains, addresses, labels, threads, messages, messageLabels } from "@/
 
 describe("mail-queries", () => {
   beforeEach(async () => {
-    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin" } } as never);
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
 
     // Clear in FK-dependency order so re-running this suite against the shared dev
     // Postgres instance doesn't hit unique constraints (messageIdHeader, hostname).
@@ -42,6 +42,11 @@ describe("mail-queries", () => {
 
     it("rejects when there is no session", async () => {
       vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      await expect(getAddresses()).rejects.toThrow("unauthorized");
+    });
+
+    it("rejects when the session exists but TOTP is not verified", async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never);
       await expect(getAddresses()).rejects.toThrow("unauthorized");
     });
   });

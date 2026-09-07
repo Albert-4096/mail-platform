@@ -1,8 +1,7 @@
 "use server";
 import { z } from "zod";
-import { headers } from "next/headers";
 import { eq, and } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import { labels, messageLabels } from "@/db/schema";
 import { assertLabelMutable } from "@/lib/mail/labels";
@@ -10,8 +9,7 @@ import { assertLabelMutable } from "@/lib/mail/labels";
 const CreateLabelInput = z.object({ name: z.string().min(1).max(100) }).strict();
 
 export async function createLabel(input: unknown): Promise<{ id: string; name: string }> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
   const parsed = CreateLabelInput.parse(input);
 
   const [label] = await db.insert(labels).values({ name: parsed.name, isSystem: false }).returning();
@@ -21,8 +19,7 @@ export async function createLabel(input: unknown): Promise<{ id: string; name: s
 const DeleteLabelInput = z.object({ labelId: z.string().uuid() }).strict();
 
 export async function deleteLabel(input: unknown): Promise<void> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
   const parsed = DeleteLabelInput.parse(input);
 
   const label = await db.query.labels.findFirst({ where: eq(labels.id, parsed.labelId) });
@@ -38,8 +35,7 @@ const MessageLabelInput = z.object({
 }).strict();
 
 export async function addLabelToMessage(input: unknown): Promise<void> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
   const parsed = MessageLabelInput.parse(input);
 
   const existing = await db.query.messageLabels.findFirst({
@@ -51,8 +47,7 @@ export async function addLabelToMessage(input: unknown): Promise<void> {
 }
 
 export async function removeLabelFromMessage(input: unknown): Promise<void> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
   const parsed = MessageLabelInput.parse(input);
 
   await db.delete(messageLabels).where(

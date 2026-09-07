@@ -1,8 +1,7 @@
 "use server";
 import { z } from "zod";
-import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import { messages, threads, addresses, domains, labels, messageLabels } from "@/db/schema";
 import { generateMessageId } from "@/lib/mail/message-id";
@@ -27,8 +26,7 @@ const ComposeInput = z.object({
 }).strict();
 
 export async function sendMessage(input: unknown): Promise<{ threadId: string; messageId: string }> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
 
   const parsed = ComposeInput.parse(input);
 

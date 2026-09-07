@@ -1,12 +1,13 @@
 "use server";
 import { z } from "zod";
-import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { auth } from "@/lib/auth";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
-import { messages, threads, attachments as attachmentsTable, labels, messageLabels } from "@/db/schema";
+import {
+  messages, threads, attachments as attachmentsTable, labels, messageLabels, addresses, domains,
+} from "@/db/schema";
 import { buildReplyHeaders, buildForwardSubject } from "@/lib/mail/threading";
 import { generateMessageId } from "@/lib/mail/message-id";
 import { parseAddressList } from "@/lib/mail/addresses";
@@ -17,23 +18,29 @@ const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
 const ReplyInput = z.object({
   parentMessageId: z.string().uuid(),
   mode: z.enum(["reply", "reply-all", "forward"]),
-  fromAddress: z.string().email(),
-  fromDomain: z.string(),
+  addressId: z.string().uuid(),
   additionalTo: z.string().optional(),
   bodyHtml: z.string(),
   bodyText: z.string(),
 }).strict();
 
 export async function replyOrForward(input: unknown): Promise<{ threadId: string; messageId: string }> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
+  await requireVerifiedSession();
 
   const parsed = ReplyInput.parse(input);
 
   const parent = await db.query.messages.findFirst({ where: eq(messages.id, parsed.parentMessageId) });
   if (!parent) throw new Error("parent_not_found");
 
-  const messageIdHeader = generateMessageId(parsed.fromDomain);
+  // Resolve the real sender identity server-side from addressId, the same way
+  // sendMessage does — never trust a client-supplied fromAddress/fromDomain.
+  const address = await db.query.addresses.findFirst({ where: eq(addresses.id, parsed.addressId) });
+  if (!address) throw new Error("unknown_address");
+  const domain = await db.query.domains.findFirst({ where: eq(domains.id, address.domainId) });
+  if (!domain) throw new Error("unknown_domain");
+
+  const fromAddress = `${address.displayName} <${address.localPart}@${domain.hostname}>`;
+  const messageIdHeader = generateMessageId(domain.hostname);
   let subject: string;
   let to: string[];
   let cc: string[] = [];
@@ -80,14 +87,24 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     references = replyHeaders.references;
     to = [parent.replyTo ?? parent.fromAddress];
     if (parsed.mode === "reply-all") {
-      cc = [...new Set([...parent.toAddresses, ...parent.ccAddresses])].filter((a) => a !== parsed.fromAddress);
+      // Exclude every configured send-as address (not just the one used to send this
+      // reply) case-insensitively, so replying-all with multiple send-as identities
+      // never CC's yourself under a different owned address or a different casing.
+      const allAddresses = await db.query.addresses.findMany({ with: { domain: true } });
+      const ownedEmails = new Set(
+        allAddresses
+          .filter((a) => a.domain)
+          .map((a) => `${a.localPart}@${a.domain!.hostname}`.toLowerCase()),
+      );
+      cc = [...new Set([...parent.toAddresses, ...parent.ccAddresses])]
+        .filter((a) => !ownedEmails.has(a.toLowerCase()));
     }
   }
 
   const [message] = await db.insert(messages).values({
     threadId,
     direction: "outbound",
-    fromAddress: parsed.fromAddress,
+    fromAddress,
     toAddresses: to,
     ccAddresses: cc,
     bccAddresses: [],
@@ -108,7 +125,7 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
 
   try {
     const result = await sendEmailWithRetry({
-      from: parsed.fromAddress,
+      from: fromAddress,
       to,
       cc,
       subject,

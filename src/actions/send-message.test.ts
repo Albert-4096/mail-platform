@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/auth", () => ({
-  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin" } }) } },
+  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } }) } },
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
 
 const sendEmailWithRetryMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/resend", () => ({ sendEmailWithRetry: sendEmailWithRetryMock }));
 
+import { auth } from "@/lib/auth";
 import { sendMessage } from "./send-message";
 import { db } from "@/db/client";
 import { domains, addresses, messages } from "@/db/schema";
@@ -19,6 +20,7 @@ describe("sendMessage", () => {
   beforeEach(async () => {
     sendEmailWithRetryMock.mockReset();
     sendEmailWithRetryMock.mockResolvedValue({ id: "resend-abc" });
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
 
     // Clear domains (cascades to addresses) so re-running this suite against
     // the shared dev Postgres instance doesn't hit the hostname unique constraint.
@@ -92,5 +94,19 @@ describe("sendMessage", () => {
         attachments: [{ filename: "big.bin", contentType: "application/octet-stream", content: rawUnderCapContent }],
       }),
     ).rejects.toThrow("attachments_too_large");
+  });
+
+  it("rejects when there is no session", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+    await expect(
+      sendMessage({ addressId, to: "friend@example.com", subject: "Hi", bodyHtml: "", bodyText: "", attachments: [] }),
+    ).rejects.toThrow("unauthorized");
+  });
+
+  it("rejects when the session exists but TOTP is not verified", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never);
+    await expect(
+      sendMessage({ addressId, to: "friend@example.com", subject: "Hi", bodyHtml: "", bodyText: "", attachments: [] }),
+    ).rejects.toThrow("unauthorized");
   });
 });

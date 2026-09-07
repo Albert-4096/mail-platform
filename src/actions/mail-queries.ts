@@ -1,15 +1,9 @@
 "use server";
 import { z } from "zod";
-import { headers } from "next/headers";
 import { eq, inArray, asc, desc } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import { labels, messages, messageLabels, threads } from "@/db/schema";
-
-async function requireSession(): Promise<void> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) throw new Error("unauthorized");
-}
 
 export interface AddressOption {
   id: string;
@@ -20,7 +14,7 @@ export interface AddressOption {
 }
 
 export async function getAddresses(): Promise<AddressOption[]> {
-  await requireSession();
+  await requireVerifiedSession();
 
   const rows = await db.query.addresses.findMany({ with: { domain: true } });
 
@@ -43,7 +37,7 @@ export interface LabelSummary {
 }
 
 export async function getLabels(): Promise<LabelSummary[]> {
-  await requireSession();
+  await requireVerifiedSession();
 
   const rows = await db.query.labels.findMany({ orderBy: [asc(labels.createdAt)] });
   return rows.map((l) => ({ id: l.id, name: l.name, isSystem: l.isSystem }));
@@ -60,7 +54,7 @@ export interface ThreadSummary {
 const GetThreadsForLabelInput = z.object({ labelId: z.string().uuid() }).strict();
 
 export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[]> {
-  await requireSession();
+  await requireVerifiedSession();
   const { labelId: parsedLabelId } = GetThreadsForLabelInput.parse(input);
 
   const labeledMessages = await db.query.messageLabels.findMany({
@@ -107,7 +101,7 @@ export interface ThreadWithMessages {
 const GetThreadWithMessagesInput = z.object({ threadId: z.string().uuid() }).strict();
 
 export async function getThreadWithMessages(input: unknown): Promise<ThreadWithMessages> {
-  await requireSession();
+  await requireVerifiedSession();
   const { threadId: parsedThreadId } = GetThreadWithMessagesInput.parse(input);
 
   const thread = await db.query.threads.findFirst({

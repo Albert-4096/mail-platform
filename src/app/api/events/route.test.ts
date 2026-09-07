@@ -12,7 +12,7 @@ describe("GET /api/events", () => {
 
   it("streams a published event to an authenticated connection", async () => {
     vi.resetModules();
-    vi.doMock("@/lib/auth", () => ({ auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin" } }) } } }));
+    vi.doMock("@/lib/auth", () => ({ auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } }) } } }));
     const { GET } = await import("./route");
     const { publishEvent } = await import("@/lib/events");
 

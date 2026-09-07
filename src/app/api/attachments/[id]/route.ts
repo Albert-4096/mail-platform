@@ -1,22 +1,30 @@
-import { headers } from "next/headers";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
-import { auth } from "@/lib/auth";
+import { z } from "zod";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import { attachments } from "@/db/schema";
+
+const AttachmentIdParam = z.string().uuid();
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
+  try {
+    await requireVerifiedSession();
+  } catch {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
   }
 
   const { id } = await params;
-  const attachment = await db.query.attachments.findFirst({ where: eq(attachments.id, id) });
+  const idResult = AttachmentIdParam.safeParse(id);
+  if (!idResult.success) {
+    return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400 });
+  }
+
+  const attachment = await db.query.attachments.findFirst({ where: eq(attachments.id, idResult.data) });
   if (!attachment) {
     return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
   }

@@ -1,10 +1,10 @@
-import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { requireVerifiedSession } from "@/lib/require-session";
 import { mailEvents, type MailEvent } from "@/lib/events";
 
 export async function GET(req: Request): Promise<Response> {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
+  try {
+    await requireVerifiedSession();
+  } catch {
     return new Response("Unauthorized", { status: 401 });
   }
 

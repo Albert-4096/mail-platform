@@ -13,6 +13,15 @@ import { eq } from "drizzle-orm";
 
 const secret = "whsec_" + Buffer.from("test-secret-32-bytes-long-000000").toString("base64");
 
+const validInboundData = {
+  email_id: "e1",
+  message_id: "<a@example.com>",
+  from: "friend@example.com",
+  to: ["me@example.com"],
+  subject: "Hi",
+  created_at: "2026-01-01T00:00:00Z",
+};
+
 function signedRequest(body: unknown, id = "msg_" + Math.random().toString(36).slice(2)) {
   const wh = new Webhook(secret);
   const payload = JSON.stringify(body);
@@ -41,12 +50,22 @@ describe("POST /api/webhooks/resend", () => {
   });
 
   it("accepts a validly signed email.received event and processes it", async () => {
-    const req = signedRequest({ type: "email.received", data: { email_id: "e1", message_id: "<a@example.com>" } });
+    const req = signedRequest({ type: "email.received", data: validInboundData });
     const res = await POST(req);
     expect(res.status).toBe(200);
     expect(processInboundEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({ email_id: "e1", message_id: "<a@example.com>" }),
     );
+  });
+
+  it("rejects a malformed email.received payload with 400 and does not process or record it", async () => {
+    const id = "msg_malformed_test";
+    const req = signedRequest({ type: "email.received", data: { email_id: "e1" } }, id);
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    expect(processInboundEmailMock).not.toHaveBeenCalled();
+    const stored = await db.query.webhookEvents.findFirst({ where: eq(webhookEvents.resendEventId, id) });
+    expect(stored).toBeUndefined();
   });
 
   it("rejects an invalid signature with 401 and does not process it", async () => {
@@ -62,7 +81,7 @@ describe("POST /api/webhooks/resend", () => {
 
   it("is idempotent on a replayed svix-id", async () => {
     const id = "msg_replay_test";
-    const body = { type: "email.received", data: { email_id: "e2", message_id: "<b@example.com>" } };
+    const body = { type: "email.received", data: { ...validInboundData, email_id: "e2", message_id: "<b@example.com>" } };
 
     const first = await POST(signedRequest(body, id));
     expect(first.status).toBe(200);
@@ -82,7 +101,7 @@ describe("POST /api/webhooks/resend", () => {
   // a clean 200 (not an uncaught unique-violation error) and must not process twice.
   it("handles a genuinely concurrent replay without erroring and without double-processing", async () => {
     const id = "msg_concurrent_test";
-    const body = { type: "email.received", data: { email_id: "e3", message_id: "<c@example.com>" } };
+    const body = { type: "email.received", data: { ...validInboundData, email_id: "e3", message_id: "<c@example.com>" } };
 
     const [first, second] = await Promise.all([
       POST(signedRequest(body, id)),

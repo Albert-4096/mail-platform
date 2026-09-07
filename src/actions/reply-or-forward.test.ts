@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/auth", () => ({
-  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin" } }) } },
+  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } }) } },
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
 
@@ -10,22 +10,32 @@ vi.mock("@/lib/resend", () => ({ sendEmailWithRetry: sendEmailWithRetryMock }));
 
 import { writeFile, rm, mkdir } from "node:fs/promises";
 import path from "node:path";
+import { auth } from "@/lib/auth";
 import { replyOrForward } from "./reply-or-forward";
 import { db } from "@/db/client";
-import { threads, messages, attachments as attachmentsTable } from "@/db/schema";
+import { threads, messages, attachments as attachmentsTable, domains, addresses } from "@/db/schema";
 
 describe("replyOrForward", () => {
   let parentId: string;
   let parentThreadId: string;
+  let addressId: string;
 
   beforeEach(async () => {
     sendEmailWithRetryMock.mockReset();
     sendEmailWithRetryMock.mockResolvedValue({ id: "resend-xyz" });
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
 
-    // Clear threads (cascades to messages) so re-running this suite against the shared
-    // dev Postgres instance doesn't hit the messageIdHeader unique constraint with the
-    // fixed "<parent@example.com>" value used below.
+    // Clear threads (cascades to messages) and domains (cascades addresses) so
+    // re-running this suite against the shared dev Postgres instance doesn't hit
+    // the messageIdHeader/hostname unique constraints with the fixed values below.
     await db.delete(threads);
+    await db.delete(domains);
+
+    const [domain] = await db.insert(domains).values({ hostname: "m.a1024.dev", displayName: "Test" }).returning();
+    const [address] = await db.insert(addresses).values({
+      domainId: domain!.id, localPart: "me", displayName: "Me", isDefault: true,
+    }).returning();
+    addressId = address!.id;
 
     const [thread] = await db.insert(threads).values({ subject: "Original subject" }).returning();
     parentThreadId = thread!.id;
@@ -49,8 +59,7 @@ describe("replyOrForward", () => {
     const result = await replyOrForward({
       parentMessageId: parentId,
       mode: "reply",
-      fromAddress: "me@m.a1024.dev",
-      fromDomain: "m.a1024.dev",
+      addressId,
       bodyHtml: "<p>Reply</p>",
       bodyText: "Reply",
     });
@@ -86,8 +95,7 @@ describe("replyOrForward", () => {
     await replyOrForward({
       parentMessageId: parent!.id,
       mode: "reply-all",
-      fromAddress: "me@m.a1024.dev",
-      fromDomain: "m.a1024.dev",
+      addressId,
       bodyHtml: "<p>Reply all</p>",
       bodyText: "Reply all",
     });
@@ -100,8 +108,7 @@ describe("replyOrForward", () => {
     const result = await replyOrForward({
       parentMessageId: parentId,
       mode: "forward",
-      fromAddress: "me@m.a1024.dev",
-      fromDomain: "m.a1024.dev",
+      addressId,
       additionalTo: "other@example.com",
       bodyHtml: "<p>FYI</p>",
       bodyText: "FYI",
@@ -135,8 +142,7 @@ describe("replyOrForward", () => {
         replyOrForward({
           parentMessageId: parentId,
           mode: "forward",
-          fromAddress: "me@m.a1024.dev",
-          fromDomain: "m.a1024.dev",
+          addressId,
           additionalTo: "other@example.com",
           bodyHtml: "<p>FYI</p>",
           bodyText: "FYI",
@@ -145,5 +151,19 @@ describe("replyOrForward", () => {
     } finally {
       await rm(path.join(attachmentsDir, storagePath), { force: true });
     }
+  });
+
+  it("rejects when there is no session", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+    await expect(
+      replyOrForward({ parentMessageId: parentId, mode: "reply", addressId, bodyHtml: "", bodyText: "" }),
+    ).rejects.toThrow("unauthorized");
+  });
+
+  it("rejects when the session exists but TOTP is not verified", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: false } } as never);
+    await expect(
+      replyOrForward({ parentMessageId: parentId, mode: "reply", addressId, bodyHtml: "", bodyText: "" }),
+    ).rejects.toThrow("unauthorized");
   });
 });
