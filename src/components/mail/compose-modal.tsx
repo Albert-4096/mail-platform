@@ -13,6 +13,13 @@ const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
 // client never green-lights a selection the server would then reject.
 const RAW_LIMIT = Math.floor((MAX_ATTACHMENTS_BYTES * 3) / 4);
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
 export interface ComposeAddressOption {
   id: string;
   label: string;
@@ -50,6 +57,15 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
     setFiles(list);
     const total = list.reduce((sum, f) => sum + f.size, 0);
     setError(total > RAW_LIMIT ? "Attachments exceed the 40MB combined limit." : null);
+  }
+
+  function removeFile(index: number) {
+    setFiles((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      const total = next.reduce((sum, f) => sum + f.size, 0);
+      setError(total > RAW_LIMIT ? "Attachments exceed the 40MB combined limit." : null);
+      return next;
+    });
   }
 
   async function handleSend() {
@@ -114,6 +130,29 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
               onChange={(e) => handleFiles(e.target.files)}
             />
           </label>
+          {files.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {files.map((file, index) => (
+                <li
+                  key={`${file.name}-${index}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-1.5 text-sm"
+                >
+                  <span className="truncate" title={file.name}>{file.name}</span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Remove ${file.name}`}
+                      onClick={() => removeFile(index)}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t p-4">

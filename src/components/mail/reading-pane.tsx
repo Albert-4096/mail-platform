@@ -13,6 +13,8 @@ export interface ReadingPaneMessage {
   id: string;
   html: string;
   attachments: ReadingPaneAttachment[];
+  fromAddress: string;
+  toAddresses: string[];
 }
 
 export interface ReadingPaneProps {
@@ -26,6 +28,14 @@ function MessageBlock({ message }: { message: ReadingPaneMessage }) {
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-sm md:p-6">
+      <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+        <p>
+          <span className="font-medium text-foreground">From:</span> {message.fromAddress}
+        </p>
+        <p>
+          <span className="font-medium text-foreground">To:</span> {message.toAddresses.join(", ")}
+        </p>
+      </div>
       {hasBlockedImages && !imagesLoaded && (
         <div>
           <Button variant="outline" size="sm" onClick={() => setImagesLoaded(true)}>

@@ -13,6 +13,9 @@ vi.mock("@/lib/resend", () => ({
 const publishEventMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/events", () => ({ publishEvent: publishEventMock }));
 
+const sendNtfyNotificationMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock("@/lib/ntfy", () => ({ sendNtfyNotification: sendNtfyNotificationMock }));
+
 import { processInboundEmail } from "./ingest";
 import { db } from "@/db/client";
 import { labels, messages, threads, attachments as attachmentsTable } from "@/db/schema";
@@ -25,6 +28,8 @@ const fetchMock = vi.fn();
 describe("processInboundEmail", () => {
   beforeEach(async () => {
     publishEventMock.mockReset();
+    sendNtfyNotificationMock.mockReset();
+    sendNtfyNotificationMock.mockResolvedValue(undefined);
     receivingGetMock.mockReset();
     receivingAttachmentsGetMock.mockReset();
     fetchMock.mockReset();
@@ -73,6 +78,41 @@ describe("processInboundEmail", () => {
     expect(publishEventMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: "new-message", threadId: stored!.threadId }),
     );
+    expect(sendNtfyNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("friend@example.com"),
+      }),
+    );
+  });
+
+  it("logs but does not throw when the ntfy notification fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    sendNtfyNotificationMock.mockRejectedValue(new Error("ntfy_down"));
+
+    receivingGetMock.mockResolvedValue({
+      data: { html: "<p>Hi</p>", text: "Hi", attachments: [] },
+      error: null,
+    });
+
+    await expect(
+      processInboundEmail({
+        email_id: "resend-inbound-ntfy-fail",
+        message_id: "<ntfy-fail@example.com>",
+        in_reply_to: null,
+        references: null,
+        from: "friend@example.com",
+        to: ["me@m.a1024.dev"],
+        cc: [],
+        subject: "Hi",
+        created_at: new Date().toISOString(),
+      }),
+    ).resolves.toBeUndefined();
+
+    // Flush the unawaited .catch() microtask before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(errorSpy).toHaveBeenCalledWith("ntfy notification failed", expect.any(Error));
+
+    errorSpy.mockRestore();
   });
 
   it("threads a reply onto the parent's thread via In-Reply-To", async () => {

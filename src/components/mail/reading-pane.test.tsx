@@ -4,7 +4,13 @@ import { ReadingPane } from "./reading-pane";
 
 describe("ReadingPane", () => {
   it("renders the iframe fully sandboxed", () => {
-    render(<ReadingPane messages={[{ id: "m1", html: "<p>Hi</p>", attachments: [] }]} />);
+    render(
+      <ReadingPane
+        messages={[
+          { id: "m1", html: "<p>Hi</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"] },
+        ]}
+      />,
+    );
     const frame = screen.getByTestId("message-frame");
     expect(frame).toHaveAttribute("sandbox", "");
   });
@@ -12,7 +18,15 @@ describe("ReadingPane", () => {
   it("shows a load-images gate when images are blocked, and reveals them on click", () => {
     render(
       <ReadingPane
-        messages={[{ id: "m1", html: '<img data-blocked-src="https://example.com/a.png">', attachments: [] }]}
+        messages={[
+          {
+            id: "m1",
+            html: '<img data-blocked-src="https://example.com/a.png">',
+            attachments: [],
+            fromAddress: "a@example.com",
+            toAddresses: ["b@example.com"],
+          },
+        ]}
       />,
     );
     expect(screen.getByRole("button", { name: /load images/i })).toBeInTheDocument();
@@ -28,8 +42,8 @@ describe("ReadingPane", () => {
     render(
       <ReadingPane
         messages={[
-          { id: "m1", html: "<p>First</p>", attachments: [] },
-          { id: "m2", html: "<p>Second</p>", attachments: [] },
+          { id: "m1", html: "<p>First</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"] },
+          { id: "m2", html: "<p>Second</p>", attachments: [], fromAddress: "b@example.com", toAddresses: ["a@example.com"] },
         ]}
       />,
     );
@@ -40,11 +54,35 @@ describe("ReadingPane", () => {
     render(
       <ReadingPane
         messages={[
-          { id: "m1", html: "<p>Hi</p>", attachments: [{ id: "att-1", filename: "invoice.pdf" }] },
+          {
+            id: "m1",
+            html: "<p>Hi</p>",
+            attachments: [{ id: "att-1", filename: "invoice.pdf" }],
+            fromAddress: "a@example.com",
+            toAddresses: ["b@example.com"],
+          },
         ]}
       />,
     );
     const link = screen.getByRole("link", { name: "invoice.pdf" });
     expect(link).toHaveAttribute("href", "/api/attachments/att-1");
+  });
+
+  it("renders From and To headers for each message", () => {
+    render(
+      <ReadingPane
+        messages={[
+          {
+            id: "m1",
+            html: "<p>Hi</p>",
+            attachments: [],
+            fromAddress: "sender@example.com",
+            toAddresses: ["recipient1@example.com", "recipient2@example.com"],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("sender@example.com")).toBeInTheDocument();
+    expect(screen.getByText("recipient1@example.com, recipient2@example.com")).toBeInTheDocument();
   });
 });

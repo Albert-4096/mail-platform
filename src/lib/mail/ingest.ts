@@ -8,6 +8,7 @@ import { sanitizeHtml, blockRemoteImages } from "./sanitize";
 import { findMatchingThread, type ThreadableMessage } from "./threading";
 import { getResendClient } from "@/lib/resend";
 import { publishEvent } from "@/lib/events";
+import { sendNtfyNotification } from "@/lib/ntfy";
 
 export interface InboundWebhookData {
   email_id: string;
@@ -146,4 +147,16 @@ export async function processInboundEmail(data: InboundWebhookData): Promise<voi
   }
 
   publishEvent({ type: "new-message", threadId, messageId: message!.id });
+
+  // Dynamic content (from/subject) is sender-controlled, so it goes in the plain-text
+  // body rather than an ntfy header, which would otherwise let a crafted header value
+  // (e.g. embedded CRLFs) break or inject other headers in the request.
+  sendNtfyNotification({
+    title: "New email",
+    message: `From: ${data.from}\nSubject: ${data.subject || "(no subject)"}`,
+    tags: ["envelope"],
+    click: process.env.NEXT_PUBLIC_APP_URL,
+  }).catch((err) => {
+    console.error("ntfy notification failed", err);
+  });
 }

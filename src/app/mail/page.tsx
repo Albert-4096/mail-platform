@@ -128,7 +128,13 @@ export default function MailPage() {
           </Button>
         </div>
         <ReadingPane
-          messages={activeThreadMessages.map((m) => ({ id: m.id, html: m.bodyHtml, attachments: m.attachments }))}
+          messages={activeThreadMessages.map((m) => ({
+            id: m.id,
+            html: m.bodyHtml,
+            attachments: m.attachments,
+            fromAddress: m.fromAddress,
+            toAddresses: m.toAddresses,
+          }))}
         />
       </div>
       {composing && (

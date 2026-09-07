@@ -31,6 +31,23 @@ describe("ComposeModal", () => {
     expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
   });
 
+  it("lists selected attachments by filename and lets the user remove one", () => {
+    render(<ComposeModal onSend={vi.fn()} onClose={vi.fn()} addresses={addresses} />);
+    const input = screen.getByLabelText(/attach/i) as HTMLInputElement;
+    const fileA = makeFile("resume.pdf", 1024);
+    const fileB = makeFile("photo.png", 2048);
+
+    fireEvent.change(input, { target: { files: [fileA, fileB] } });
+
+    expect(screen.getByText("resume.pdf")).toBeInTheDocument();
+    expect(screen.getByText("photo.png")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /remove resume.pdf/i }));
+
+    expect(screen.queryByText("resume.pdf")).not.toBeInTheDocument();
+    expect(screen.getByText("photo.png")).toBeInTheDocument();
+  });
+
   it("enables Send once a recipient is present and attachments are within the cap", () => {
     render(<ComposeModal onSend={vi.fn()} onClose={vi.fn()} addresses={addresses} />);
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "friend@example.com" } });
