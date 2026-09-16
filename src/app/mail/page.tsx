@@ -29,14 +29,17 @@ export default function MailPage() {
   const [composing, setComposing] = useState(false);
   const [replyForwardMode, setReplyForwardMode] = useState<ReplyForwardMode | null>(null);
   const [addressFilter, setAddressFilter] = useState("all");
+  const [loadingThreads, setLoadingThreads] = useState(true);
 
   const refreshThreads = useCallback(async (labelId: string, filter: string) => {
+    setLoadingThreads(true);
     const addressFilterInput =
       filter === "all" ? undefined
       : filter === "unassigned" ? { type: "unassigned" as const }
       : { type: "address" as const, addressId: filter };
     const result = await getThreadsForLabel({ labelId, addressFilter: addressFilterInput });
     setThreads(result);
+    setLoadingThreads(false);
   }, []);
 
   const refreshLabels = useCallback(async () => {
@@ -92,6 +95,7 @@ export default function MailPage() {
   const lastMessage = activeThreadMessages.at(-1);
   const primaryAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
   const activeLabel = labels.find((l) => l.id === activeLabelId);
+  const activeThread = threads.find((t) => t.id === activeThreadId);
 
   return (
     <>
@@ -114,18 +118,24 @@ export default function MailPage() {
         activeThreadId={activeThreadId}
         onSelectThread={handleSelectThread}
         title={activeLabel?.name}
+        loading={loadingThreads}
       />
       <div className="flex flex-1 flex-col">
-        <div className="flex gap-2 border-b p-3">
-          <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("reply")}>
-            Reply
-          </Button>
-          <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("reply-all")}>
-            Reply All
-          </Button>
-          <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("forward")}>
-            Forward
-          </Button>
+        <div className="flex items-center justify-between gap-4 border-b p-3">
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+            {activeThread?.subject}
+          </h2>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("reply")}>
+              Reply
+            </Button>
+            <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("reply-all")}>
+              Reply All
+            </Button>
+            <Button variant="outline" disabled={!lastMessage} onClick={() => setReplyForwardMode("forward")}>
+              Forward
+            </Button>
+          </div>
         </div>
         <ReadingPane
           messages={activeThreadMessages.map((m) => ({
@@ -134,6 +144,7 @@ export default function MailPage() {
             attachments: m.attachments,
             fromAddress: m.fromAddress,
             toAddresses: m.toAddresses,
+            createdAt: m.createdAt,
           }))}
         />
       </div>

@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { X, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
 // The server (src/actions/send-message.ts) enforces the cap against the
@@ -91,11 +92,11 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
   const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT && !sending;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-xs p-4">
       <div
         role="dialog"
         aria-label="Compose message"
-        className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-lg animate-in flex-col rounded-2xl border border-border bg-card fade-in-0 zoom-in-95 shadow-xl duration-150"
       >
         <div className="flex items-center justify-between border-b p-4">
           <h2 className="text-sm font-semibold">New message</h2>
@@ -104,16 +105,11 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
           </Button>
         </div>
         <div className="overflow-y-auto p-5 space-y-3">
-          <select
-            aria-label="From"
-            value={addressId}
-            onChange={(e) => setAddressId(e.target.value)}
-            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-          >
+          <Select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)} className="h-10">
             {addresses.map((a) => (
               <option key={a.id} value={a.id}>{a.label}</option>
             ))}
-          </select>
+          </Select>
           <Input aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />
           <Input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" />
           <div className="min-h-[160px] rounded-lg border border-input bg-background p-3 text-sm focus-within:ring-2 focus-within:ring-ring">
@@ -156,11 +152,11 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t p-4">
-          <Button disabled={!canSend} onClick={() => void handleSend()}>
-            {sending ? "Sending…" : "Send"}
-          </Button>
           <Button variant="outline" onClick={onClose} disabled={sending}>
             Cancel
+          </Button>
+          <Button disabled={!canSend} onClick={() => void handleSend()}>
+            {sending ? "Sending…" : "Send"}
           </Button>
         </div>
       </div>

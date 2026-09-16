@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { createDomain, getDomains, type DomainSummary } from "@/actions/domains";
 import { createAddress } from "@/actions/addresses";
 import { getAddresses, type AddressOption } from "@/actions/mail-queries";
@@ -81,9 +82,12 @@ export default function MailSettingsPage() {
       <div className="grid max-w-3xl gap-6 md:grid-cols-2">
         <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-sm font-semibold">Domains</h2>
-          <ul className="space-y-1 text-sm text-muted-foreground">
+          <ul className="divide-y divide-border text-sm">
             {domains.map((d) => (
-              <li key={d.id}>{d.hostname} — {d.displayName}</li>
+              <li key={d.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                <span className="font-medium text-foreground">{d.hostname}</span>
+                <span className="truncate text-muted-foreground">{d.displayName}</span>
+              </li>
             ))}
           </ul>
           <form onSubmit={(e) => void handleAddDomain(e)} aria-label="Add domain" className="space-y-3 border-t border-border pt-4">
@@ -115,29 +119,35 @@ export default function MailSettingsPage() {
 
         <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-sm font-semibold">Addresses</h2>
-          <ul className="space-y-1 text-sm text-muted-foreground">
+          <ul className="divide-y divide-border text-sm">
             {addresses.map((a) => (
-              <li key={a.id}>
-                {a.localPart}@{a.hostname} — {a.displayName}{a.isDefault ? " (default)" : ""}
+              <li key={a.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                <span className="truncate font-medium text-foreground">{a.localPart}@{a.hostname}</span>
+                <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                  {a.displayName}
+                  {a.isDefault && (
+                    <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">Default</span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
           <form onSubmit={(e) => void handleAddAddress(e)} aria-label="Add address" className="space-y-3 border-t border-border pt-4">
             <div className="space-y-2">
               <Label htmlFor="address-domain">Domain</Label>
-              <select
+              <Select
                 id="address-domain"
                 aria-label="Domain"
                 value={selectedDomainId}
                 onChange={(e) => setAddressDomainId(e.target.value)}
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                className="h-10"
                 required
               >
                 <option value="" disabled>Select a domain</option>
                 {domains.map((d) => (
                   <option key={d.id} value={d.id}>{d.hostname}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="local-part">Local part</Label>

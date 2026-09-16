@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Mail, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { allowRemoteImages } from "@/lib/mail/sanitize";
+import { formatThreadDate } from "@/lib/mail/date";
 
 export interface ReadingPaneAttachment {
   id: string;
@@ -15,6 +16,7 @@ export interface ReadingPaneMessage {
   attachments: ReadingPaneAttachment[];
   fromAddress: string;
   toAddresses: string[];
+  createdAt: string;
 }
 
 export interface ReadingPaneProps {
@@ -28,13 +30,17 @@ function MessageBlock({ message }: { message: ReadingPaneMessage }) {
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-sm md:p-6">
-      <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
-        <p>
-          <span className="font-medium text-foreground">From:</span> {message.fromAddress}
-        </p>
-        <p>
-          <span className="font-medium text-foreground">To:</span> {message.toAddresses.join(", ")}
-        </p>
+      <div className="flex items-center gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+          {message.fromAddress.charAt(0).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-foreground">{message.fromAddress}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">To:</span> {message.toAddresses.join(", ")}
+          </p>
+        </div>
+        <p className="shrink-0 text-xs text-muted-foreground">{formatThreadDate(message.createdAt)}</p>
       </div>
       {hasBlockedImages && !imagesLoaded && (
         <div>

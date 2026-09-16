@@ -7,7 +7,7 @@ describe("ReadingPane", () => {
     render(
       <ReadingPane
         messages={[
-          { id: "m1", html: "<p>Hi</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"] },
+          { id: "m1", html: "<p>Hi</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"], createdAt: "2026-01-01T00:00:00.000Z" },
         ]}
       />,
     );
@@ -25,6 +25,7 @@ describe("ReadingPane", () => {
             attachments: [],
             fromAddress: "a@example.com",
             toAddresses: ["b@example.com"],
+            createdAt: "2026-01-01T00:00:00.000Z",
           },
         ]}
       />,
@@ -42,8 +43,8 @@ describe("ReadingPane", () => {
     render(
       <ReadingPane
         messages={[
-          { id: "m1", html: "<p>First</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"] },
-          { id: "m2", html: "<p>Second</p>", attachments: [], fromAddress: "b@example.com", toAddresses: ["a@example.com"] },
+          { id: "m1", html: "<p>First</p>", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"], createdAt: "2026-01-01T00:00:00.000Z" },
+          { id: "m2", html: "<p>Second</p>", attachments: [], fromAddress: "b@example.com", toAddresses: ["a@example.com"], createdAt: "2026-01-01T00:01:00.000Z" },
         ]}
       />,
     );
@@ -60,6 +61,7 @@ describe("ReadingPane", () => {
             attachments: [{ id: "att-1", filename: "invoice.pdf" }],
             fromAddress: "a@example.com",
             toAddresses: ["b@example.com"],
+            createdAt: "2026-01-01T00:00:00.000Z",
           },
         ]}
       />,
@@ -78,6 +80,7 @@ describe("ReadingPane", () => {
             attachments: [],
             fromAddress: "sender@example.com",
             toAddresses: ["recipient1@example.com", "recipient2@example.com"],
+            createdAt: "2026-01-01T00:00:00.000Z",
           },
         ]}
       />,

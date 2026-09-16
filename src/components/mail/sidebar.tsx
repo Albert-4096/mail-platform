@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Archive, Inbox, Send, Settings, SquarePen, Tag, Trash2, type LucideIcon } from "lucide-react";
 
 export interface SidebarLabel {
@@ -58,28 +59,28 @@ export function Sidebar({
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
           {(accountLabel ?? "?").charAt(0).toUpperCase()}
         </span>
-        <select
+        <Select
           aria-label="Switch inbox"
           value={addressFilter}
           onChange={(e) => onSelectAddressFilter(e.target.value)}
-          className="h-9 w-full truncate rounded-lg border border-transparent bg-transparent text-sm focus:border-input focus:outline-none"
+          className="h-9 border-transparent bg-transparent hover:border-sidebar-border"
         >
           <option value="all">All addresses</option>
           {addresses.map((a) => (
             <option key={a.id} value={a.id}>{a.label}</option>
           ))}
           <option value="unassigned">Unassigned</option>
-        </select>
+        </Select>
         <Link
           href="/mail/settings"
           aria-label="Mail settings"
-          className="flex size-9 shrink-0 items-center justify-center rounded-full text-sidebar-foreground/70 hover:bg-sidebar-accent/50"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50"
         >
           <Settings className="size-4" />
         </Link>
       </div>
 
-      <Button onClick={onCompose} className="w-full rounded-full">
+      <Button onClick={onCompose} className="w-full rounded-full shadow-sm">
         <SquarePen />
         Compose mail
       </Button>
@@ -107,7 +108,7 @@ export function Sidebar({
         })}
       </ul>
 
-      <form onSubmit={handleCreate} aria-label="Create label" className="mt-auto flex gap-1.5">
+      <form onSubmit={handleCreate} aria-label="Create label" className="mt-auto flex gap-1.5 border-t border-sidebar-border pt-4">
         <Input
           aria-label="New label name"
           value={newLabelName}
