@@ -38,7 +38,7 @@ services:
     # attach `app` to NPM's network as an `external: true` network so NPM can reach it by
     # container name — that requires knowing NPM's actual network name, not available here.
     ports:
-      - "3443:3443"
+      - "127.0.0.1:3443:3443"
     networks:
       - internal
       - default
