@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { cn } from "cn";
-import { Archive, Inbox, Plus, Send, Settings, SquarePen, Tag, Trash2, X, type LucideIcon } from "lucide-react";
+import { Archive, Inbox, Keyboard, Plus, Send, Settings, SquarePen, Tag, Trash2, X, type LucideIcon } from "lucide-react";
 import { avatarHue } from "@/lib/mail/display";
 
 export interface SidebarLabel {
@@ -29,6 +29,7 @@ export interface SidebarProps {
   onSelectAddressFilter: (value: string) => void;
   open?: boolean;
   onClose?: () => void;
+  onShowShortcuts?: () => void;
 }
 
 const SYSTEM_LABEL_ICONS: Record<string, LucideIcon> = {
@@ -57,7 +58,7 @@ function SpaceBadge({ text, hue }: { text: string; hue: number | null }) {
 
 export function Sidebar({
   labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel, accountLabel, accountName,
-  addresses, addressFilter, onSelectAddressFilter, open = false, onClose,
+  addresses, addressFilter, onSelectAddressFilter, open = false, onClose, onShowShortcuts,
 }: SidebarProps) {
   const [newLabelName, setNewLabelName] = useState("");
   const [addingLabel, setAddingLabel] = useState(false);
@@ -198,6 +199,17 @@ export function Sidebar({
             <strong className="block truncate text-[13px] font-semibold text-sidebar-accent-foreground">{accountName ?? "Account"}</strong>
             <small className="block truncate text-xs text-sidebar-foreground/80">{accountLabel}</small>
           </span>
+          {onShowShortcuts && (
+            <button
+              type="button"
+              onClick={onShowShortcuts}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden size-9 shrink-0 place-items-center rounded-lg transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground md:grid"
+            >
+              <Keyboard className="size-4" />
+            </button>
+          )}
           <Link
             href="/mail/settings"
             aria-label="Mail settings"

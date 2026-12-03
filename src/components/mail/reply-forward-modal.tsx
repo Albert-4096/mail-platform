@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { X, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { useModalKeys } from "@/hooks/use-modal-keys";
 import { ROW, FIELD, EDITOR, type ComposeAddressOption } from "@/components/mail/compose-modal";
 
 export type ReplyForwardMode = "reply" | "reply-all" | "forward";
@@ -64,8 +65,22 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
   );
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const editor = useEditor({ extensions: [StarterKit], content: buildQuotedContent(parentMessage) });
+  const [bodyTyped, setBodyTyped] = useState(false);
+  const editor = useEditor({
+    extensions: [StarterKit],
+    content: buildQuotedContent(parentMessage),
+    // Reply starts in the empty line above the quote, ready to type.
+    autofocus: mode === "forward" ? false : "start",
+    onUpdate: () => setBodyTyped(true),
+  });
   const canSend = (mode !== "forward" || additionalTo.trim().length > 0) && addressId.length > 0 && !sending;
+
+  const { onKeyDownCapture, discardArmed } = useModalKeys({
+    dirty: Boolean(additionalTo.trim() || bodyTyped),
+    canSend,
+    onSend: () => void handleSend(),
+    onClose,
+  });
 
   async function handleSend() {
     setSending(true);
@@ -89,6 +104,7 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
       <div
         role="dialog"
         aria-label={TITLES[mode]}
+        onKeyDownCapture={onKeyDownCapture}
         className="flex h-[92dvh] w-full animate-in flex-col overflow-hidden rounded-t-2xl border border-border bg-card slide-in-from-bottom-4 fade-in-0 shadow-[0_25px_80px_rgb(0_0_0/0.35)] duration-200 sm:h-[min(600px,calc(100dvh-48px))] sm:max-w-[540px] sm:rounded-2xl"
       >
         <div className="flex h-13 shrink-0 items-center justify-between bg-muted pr-3 pl-5">
@@ -111,13 +127,20 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
           {mode === "forward" && (
             <label className={ROW}>
               <span className="w-14 shrink-0">To</span>
-              <input autoFocus value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} className={FIELD} />
+              <input
+                autoFocus
+                value={additionalTo}
+                onChange={(e) => setAdditionalTo(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), editor?.commands.focus("start"))}
+                className={FIELD}
+              />
             </label>
           )}
           <div className={EDITOR}>
             <EditorContent editor={editor} className="max-w-none" />
           </div>
           {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
+          {discardArmed && <p role="status" className="px-5 pb-3 text-sm text-muted-foreground">Press Esc again to discard this reply.</p>}
         </div>
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
           <Button variant="ghost" onClick={onClose} disabled={sending}>
@@ -130,6 +153,7 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
           >
             {sending ? "Sending…" : "Send"}
             <Send />
+            <kbd className="hidden text-[10px] font-normal opacity-60 sm:inline">Ctrl ↵</kbd>
           </Button>
         </div>
       </div>

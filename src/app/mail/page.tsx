@@ -5,6 +5,7 @@ import { Archive, ArrowLeft, Forward, Menu, Reply, ReplyAll, Search, Trash2 } fr
 import { Sidebar, type SidebarLabel } from "@/components/mail/sidebar";
 import { ThreadList, type ThreadListItem, type ThreadMoveTarget } from "@/components/mail/thread-list";
 import { ReadingPane } from "@/components/mail/reading-pane";
+import { ShortcutsDialog } from "@/components/mail/shortcuts-dialog";
 import { ComposeModal, type ComposeAddressOption } from "@/components/mail/compose-modal";
 import { ReplyForwardModal, type ReplyForwardMode } from "@/components/mail/reply-forward-modal";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ export default function MailPage() {
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const refreshThreads = useCallback(async (labelId: string, filter: string) => {
@@ -103,22 +105,6 @@ export default function MailPage() {
     }, [activeLabelId, addressFilter, refreshThreads]),
   );
 
-  // "C" opens Compose and "/" jumps to search, unless the user is typing.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
-      if (e.key === "c") {
-        e.preventDefault();
-        setComposing(true);
-      } else if (e.key === "/") {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   function closeThread() {
     setActiveThreadId(null);
     setActiveThreadMessages([]);
@@ -171,6 +157,67 @@ export default function MailPage() {
   }, [threads, search, unreadOnly]);
   const unreadCount = threads.filter((t) => t.isUnread).length;
 
+  // Keyboard shortcuts for the list and the reader. Modals handle their own
+  // keys (Esc, Ctrl+Enter), so this stays off while one is open.
+  const modalOpen = composing || replyForwardMode !== null;
+  useEffect(() => {
+    function threadButtons() {
+      return [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Threads"] li > button')];
+    }
+    function moveFocus(step: 1 | -1) {
+      const buttons = threadButtons();
+      if (buttons.length === 0) return;
+      let index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (index === -1) index = visibleThreads.findIndex((t) => t.id === activeThreadId);
+      const next = buttons[Math.min(Math.max(index + step, 0), buttons.length - 1)];
+      next?.focus();
+      next?.scrollIntoView({ block: "nearest" });
+    }
+    function onKey(e: KeyboardEvent) {
+      if (modalOpen || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
+      const key = e.key;
+      const handled = (() => {
+        if (key === "Escape") {
+          if (showShortcuts) setShowShortcuts(false);
+          else if (sidebarOpen) setSidebarOpen(false);
+          else if (activeThreadId) {
+            const id = activeThreadId;
+            closeThread();
+            requestAnimationFrame(() => threadButtons()[visibleThreads.findIndex((t) => t.id === id)]?.focus());
+          } else return false;
+          return true;
+        }
+        if (key === "?") return setShowShortcuts((v) => !v), true;
+        if (showShortcuts) return false;
+        if (key === "c") return setComposing(true), true;
+        if (key === "/") return searchRef.current?.focus(), true;
+        if (key === "j" || key === "ArrowDown") return moveFocus(1), true;
+        if (key === "k" || key === "ArrowUp") return moveFocus(-1), true;
+        if (key === "Enter" || key === "o") {
+          // A focused row is a button, so the browser already opens it on Enter.
+          const focused = document.activeElement;
+          if (key === "Enter" && focused instanceof HTMLButtonElement) return false;
+          const buttons = threadButtons();
+          const target = buttons.includes(focused as HTMLButtonElement) ? focused as HTMLButtonElement : buttons[0];
+          target?.click();
+          return Boolean(target);
+        }
+        if (!lastMessage) return false;
+        if (key === "r") return setReplyForwardMode("reply"), true;
+        if (key === "a") return setReplyForwardMode("reply-all"), true;
+        if (key === "f") return setReplyForwardMode("forward"), true;
+        if (key === "e" && moveTargets.includes("Archive")) return void handleMoveThread(activeThreadId!, "Archive"), true;
+        if ((key === "#" || key === "Delete") && moveTargets.includes("Trash")) {
+          return void handleMoveThread(activeThreadId!, "Trash"), true;
+        }
+        return false;
+      })();
+      if (handled) e.preventDefault();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const now = new Date();
   const isInbox = activeLabel?.name === "Inbox";
   const firstName = primaryAddress?.displayName.split(" ")[0];
@@ -194,6 +241,7 @@ export default function MailPage() {
         onSelectAddressFilter={handleSelectAddressFilter}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        onShowShortcuts={() => setShowShortcuts(true)}
       />
 
       <section
@@ -342,6 +390,7 @@ export default function MailPage() {
         )}
       </section>
 
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {composing && (
         <ComposeModal
           addresses={addresses}

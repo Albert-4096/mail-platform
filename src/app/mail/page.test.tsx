@@ -211,4 +211,30 @@ describe("MailPage", () => {
       additionalTo: "someone@example.com",
     });
   });
+
+  it("opens the shortcut list with ?, closes the open thread with Esc, and replies with r", async () => {
+    getThreadsForLabelMock.mockResolvedValue([
+      { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: false, lastMessageAt: "2026-01-01T00:00:00.000Z", correspondent: "Friend <friend@example.com>", messageCount: 1 },
+    ]);
+    getThreadWithMessagesMock.mockResolvedValue(oneMessageThread);
+    render(<MailPage />);
+    await screen.findByText("Hi there");
+
+    fireEvent.keyDown(window, { key: "?" });
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "j" });
+    fireEvent.keyDown(window, { key: "o" });
+    await screen.findByRole("button", { name: "Reply to Friend" });
+
+    fireEvent.keyDown(window, { key: "r" });
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Reply" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Reply" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Reply to Friend" })).not.toBeInTheDocument();
+  });
 });

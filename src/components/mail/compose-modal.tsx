@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { X, Paperclip, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { useModalKeys } from "@/hooks/use-modal-keys";
 
 const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
 // The server (src/actions/send-message.ts) enforces the cap against the
@@ -56,7 +57,9 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const editor = useEditor({ extensions: [StarterKit], content: "" });
+  const [bodyTyped, setBodyTyped] = useState(false);
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const editor = useEditor({ extensions: [StarterKit], content: "", onUpdate: () => setBodyTyped(true) });
 
   function handleFiles(selected: FileList | null) {
     const list = selected ? Array.from(selected) : [];
@@ -95,12 +98,19 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
 
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
   const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT && !sending;
+  const { onKeyDownCapture, discardArmed } = useModalKeys({
+    dirty: Boolean(to.trim() || subject.trim() || files.length || bodyTyped),
+    canSend,
+    onSend: () => void handleSend(),
+    onClose,
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex animate-in items-end justify-end bg-[rgb(1_10_9/0.55)] fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-[5px] sm:p-6">
       <div
         role="dialog"
         aria-label="Compose message"
+        onKeyDownCapture={onKeyDownCapture}
         className="flex h-[92dvh] w-full animate-in flex-col overflow-hidden rounded-t-2xl border border-border bg-card slide-in-from-bottom-4 fade-in-0 shadow-[0_25px_80px_rgb(0_0_0/0.35)] duration-200 sm:h-[min(600px,calc(100dvh-48px))] sm:max-w-[540px] sm:rounded-2xl"
       >
         <div className="flex h-13 shrink-0 items-center justify-between bg-muted pr-3 pl-5">
@@ -122,11 +132,23 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
           </div>
           <label className={ROW}>
             <span className="w-14 shrink-0">To</span>
-            <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} className={FIELD} />
+            <input
+              autoFocus
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), subjectRef.current?.focus())}
+              className={FIELD}
+            />
           </label>
           <label className={ROW}>
             <span className="w-14 shrink-0">Subject</span>
-            <input value={subject} onChange={(e) => setSubject(e.target.value)} className={FIELD} />
+            <input
+              ref={subjectRef}
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), editor?.commands.focus())}
+              className={FIELD}
+            />
           </label>
           <div className={EDITOR}>
             <EditorContent editor={editor} className="max-w-none" />
@@ -158,6 +180,7 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
             </ul>
           )}
           {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
+          {discardArmed && <p role="status" className="px-5 pb-3 text-sm text-muted-foreground">Press Esc again to discard this message.</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-3">
           <label
@@ -183,6 +206,7 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
           >
             {sending ? "Sending…" : "Send"}
             <Send />
+            <kbd className="hidden text-[10px] font-normal opacity-60 sm:inline">Ctrl ↵</kbd>
           </Button>
         </div>
       </div>

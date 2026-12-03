@@ -102,3 +102,36 @@ describe("ComposeModal", () => {
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("ComposeModal keys", () => {
+  it("sends on Ctrl+Enter", async () => {
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    render(<ComposeModal onSend={onSend} onClose={vi.fn()} addresses={addresses} />);
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "a@example.com" } });
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(onSend).toHaveBeenCalled());
+  });
+
+  it("moves from To to Subject on Enter", () => {
+    render(<ComposeModal onSend={vi.fn()} onClose={vi.fn()} addresses={addresses} />);
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter" });
+    expect(screen.getByLabelText("Subject")).toHaveFocus();
+  });
+
+  it("closes on Esc when empty, and needs a second Esc once text is typed", () => {
+    const onClose = vi.fn();
+    const { unmount } = render(<ComposeModal onSend={vi.fn()} onClose={onClose} addresses={addresses} />);
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const onClose2 = vi.fn();
+    render(<ComposeModal onSend={vi.fn()} onClose={onClose2} addresses={addresses} />);
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "a@example.com" } });
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Escape" });
+    expect(onClose2).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(/esc again/i);
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Escape" });
+    expect(onClose2).toHaveBeenCalledTimes(1);
+  });
+});
