@@ -89,3 +89,19 @@ describe("ReadingPane", () => {
     expect(screen.getByText("recipient1@example.com, recipient2@example.com")).toBeInTheDocument();
   });
 });
+
+describe("ReadingPane folding", () => {
+  it("folds older messages to one line and opens them on click", () => {
+    render(
+      <ReadingPane
+        messages={[
+          { id: "m1", html: "<p>First</p>", snippet: "First words", attachments: [], fromAddress: "a@example.com", toAddresses: ["b@example.com"], createdAt: "2026-01-01T00:00:00.000Z" },
+          { id: "m2", html: "<p>Second</p>", snippet: "Second words", attachments: [], fromAddress: "b@example.com", toAddresses: ["a@example.com"], createdAt: "2026-01-01T00:01:00.000Z" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByTestId("message-frame")).toHaveLength(1);
+    fireEvent.click(screen.getByText("First words"));
+    expect(screen.getAllByTestId("message-frame")).toHaveLength(2);
+  });
+});

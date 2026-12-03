@@ -105,6 +105,9 @@ describe("mail-queries", () => {
         subject: "Hello",
         snippet: "Second",
         isUnread: true,
+        correspondent: "a@example.com",
+        ownAddress: "",
+        messageCount: 2,
       });
       expect(typeof result[0]!.lastMessageAt).toBe("string");
     });

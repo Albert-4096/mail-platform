@@ -40,29 +40,29 @@ describe("Sidebar", () => {
     expect(onCompose).toHaveBeenCalled();
   });
 
-  it("calls onCreateLabel with the trimmed name and clears the input on submit", () => {
+  it("calls onCreateLabel with the trimmed name and closes the form on submit", () => {
     const onCreateLabel = vi.fn();
     render(<Sidebar {...defaultProps} onCreateLabel={onCreateLabel} />);
+    fireEvent.click(screen.getByRole("button", { name: "New label" }));
 
     const input = screen.getByLabelText("New label name");
     fireEvent.change(input, { target: { value: "  Travel  " } });
     fireEvent.submit(screen.getByLabelText("Create label"));
 
     expect(onCreateLabel).toHaveBeenCalledWith("Travel");
-    expect((input as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText("New label name")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New label" })).toBeInTheDocument();
   });
 
   it("lists every address plus All addresses and Unassigned, and reports the selection", () => {
     const onSelectAddressFilter = vi.fn();
     render(<Sidebar {...defaultProps} onSelectAddressFilter={onSelectAddressFilter} />);
 
-    const select = screen.getByLabelText("Switch inbox");
-    expect(screen.getByRole("option", { name: "All addresses" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "albert@alberyt.xyz" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "admin@alberyt.xyz" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Unassigned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All addresses" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "admin@alberyt.xyz" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unassigned" })).toBeInTheDocument();
 
-    fireEvent.change(select, { target: { value: "a1" } });
+    fireEvent.click(screen.getByRole("button", { name: "albert@alberyt.xyz" }));
     expect(onSelectAddressFilter).toHaveBeenCalledWith("a1");
   });
 });

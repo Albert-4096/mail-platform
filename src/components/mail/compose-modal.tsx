@@ -2,9 +2,8 @@
 import { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { X, Paperclip } from "lucide-react";
+import { X, Paperclip, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
 const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
@@ -13,6 +12,12 @@ const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
 // bytes. Scale the raw-byte threshold down by that inflation factor so the
 // client never green-lights a selection the server would then reject.
 const RAW_LIMIT = Math.floor((MAX_ATTACHMENTS_BYTES * 3) / 4);
+
+// Field rows of the compose card: label on the left, borderless field on the right.
+export const ROW = "flex h-12 shrink-0 items-center gap-3 border-b border-border px-5 text-sm text-muted-foreground";
+export const FIELD = "h-9 w-full min-w-0 flex-1 border-0 bg-transparent px-0 text-sm text-foreground outline-none focus-visible:ring-0 dark:bg-transparent";
+export const EDITOR =
+  "min-h-[200px] flex-1 px-5 py-4 text-sm leading-relaxed [&_.ProseMirror]:min-h-[180px] [&_.ProseMirror]:outline-none [&_.ProseMirror_p]:my-2 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-spark [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -92,53 +97,56 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
   const canSend = to.trim().length > 0 && addressId.length > 0 && totalBytes <= RAW_LIMIT && !sending;
 
   return (
-    <div className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex animate-in items-end justify-end bg-[rgb(1_10_9/0.55)] fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-[5px] sm:p-6">
       <div
         role="dialog"
         aria-label="Compose message"
-        className="flex max-h-[90vh] w-full max-w-lg animate-in flex-col rounded-2xl border border-border bg-card fade-in-0 zoom-in-95 shadow-xl duration-150"
+        className="flex h-[92dvh] w-full animate-in flex-col overflow-hidden rounded-t-2xl border border-border bg-card slide-in-from-bottom-4 fade-in-0 shadow-[0_25px_80px_rgb(0_0_0/0.35)] duration-200 sm:h-[min(600px,calc(100dvh-48px))] sm:max-w-[540px] sm:rounded-2xl"
       >
-        <div className="flex items-center justify-between border-b p-4">
-          <h2 className="text-sm font-semibold">New message</h2>
-          <Button variant="ghost" size="icon-sm" onClick={onClose}>
+        <div className="flex h-13 shrink-0 items-center justify-between bg-muted pr-3 pl-5">
+          <h2 className="font-heading text-sm font-semibold">New message</h2>
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
             <X />
           </Button>
         </div>
-        <div className="overflow-y-auto p-5 space-y-3">
-          <Select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)} className="h-10">
-            {addresses.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}</option>
-            ))}
-          </Select>
-          <Input aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" />
-          <Input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" />
-          <div className="min-h-[160px] rounded-lg border border-input bg-background p-3 text-sm focus-within:ring-2 focus-within:ring-ring">
-            <EditorContent editor={editor} className="prose prose-sm max-w-none focus:outline-none" />
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className={ROW}>
+            <span className="w-14 shrink-0">From</span>
+            <div className="flex-1">
+              <Select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)} className={`${FIELD} pr-8`}>
+                {addresses.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </Select>
+            </div>
           </div>
-          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <Paperclip className="size-4" />
-            Attach files
-            <input
-              aria-label="Attach files"
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
-            />
+          <label className={ROW}>
+            <span className="w-14 shrink-0">To</span>
+            <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} className={FIELD} />
           </label>
+          <label className={ROW}>
+            <span className="w-14 shrink-0">Subject</span>
+            <input value={subject} onChange={(e) => setSubject(e.target.value)} className={FIELD} />
+          </label>
+          <div className={EDITOR}>
+            <EditorContent editor={editor} className="max-w-none" />
+          </div>
           {files.length > 0 && (
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-1.5 px-5 pb-3">
               {files.map((file, index) => (
                 <li
                   key={`${file.name}-${index}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-1.5 text-sm"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 py-1 pr-1 pl-3 text-sm"
                 >
-                  <span className="truncate" title={file.name}>{file.name}</span>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate" title={file.name}>{file.name}</span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
                     <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
                     <Button
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       aria-label={`Remove ${file.name}`}
                       onClick={() => removeFile(index)}
                     >
@@ -149,14 +157,32 @@ export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) 
               ))}
             </ul>
           )}
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
         </div>
-        <div className="flex justify-end gap-2 border-t p-4">
-          <Button variant="outline" onClick={onClose} disabled={sending}>
+        <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-3">
+          <label
+            title="Attach files"
+            className="grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Paperclip className="size-4" />
+            <input
+              aria-label="Attach files"
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => handleFiles(e.target.files)}
+            />
+          </label>
+          <Button variant="ghost" className="ml-auto" onClick={onClose} disabled={sending}>
             Cancel
           </Button>
-          <Button disabled={!canSend} onClick={() => void handleSend()}>
+          <Button
+            disabled={!canSend}
+            onClick={() => void handleSend()}
+            className="h-9 min-w-24 bg-spark px-4 font-semibold text-spark-foreground hover:bg-spark/85"
+          >
             {sending ? "Sending…" : "Send"}
+            <Send />
           </Button>
         </div>
       </div>

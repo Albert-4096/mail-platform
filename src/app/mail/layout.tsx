@@ -13,5 +13,5 @@ export default async function MailLayout({ children }: { children: ReactNode }) 
     redirect("/setup-totp");
     return;
   }
-  return <div className="flex h-screen">{children}</div>;
+  return <div className="flex h-dvh overflow-hidden bg-[radial-gradient(circle_at_76%_-10%,rgb(47_119_99/0.16),transparent_35%)]">{children}</div>;
 }

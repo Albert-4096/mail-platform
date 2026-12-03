@@ -49,6 +49,12 @@ export interface ThreadSummary {
   snippet: string;
   isUnread: boolean;
   lastMessageAt: string;
+  // Who the thread is with: the sender of the newest message, or its first
+  // recipient when that message is one you sent.
+  correspondent: string;
+  // Your own address on the newest message: where it arrived, or what it was sent from.
+  ownAddress: string;
+  messageCount: number;
 }
 
 // "address" narrows to threads with a message naming that address in from/to/cc
@@ -91,7 +97,20 @@ export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[
     snippet: t.messages[0]?.snippet ?? "",
     isUnread: t.messages.some((m) => !m.isRead),
     lastMessageAt: t.lastMessageAt.toISOString(),
+    correspondent: correspondentOf(t.messages[0]),
+    ownAddress: ownAddressOf(t.messages[0]),
+    messageCount: t.messages.length,
   }));
+}
+
+function ownAddressOf(message?: { direction: string; fromAddress: string; toAddresses: string[] }): string {
+  if (!message) return "";
+  return message.direction === "outbound" ? message.fromAddress : (message.toAddresses[0] ?? "");
+}
+
+function correspondentOf(message?: { direction: string; fromAddress: string; toAddresses: string[] }): string {
+  if (!message) return "";
+  return message.direction === "outbound" ? (message.toAddresses[0] ?? message.fromAddress) : message.fromAddress;
 }
 
 async function applyAddressFilter<T extends { messages: { direction: string; fromAddress: string; toAddresses: string[]; ccAddresses: string[] }[] }>(

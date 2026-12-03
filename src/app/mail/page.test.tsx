@@ -25,6 +25,10 @@ vi.mock("@/actions/labels", () => ({ createLabel: createLabelMock }));
 const replyOrForwardMock = vi.hoisted(() => vi.fn());
 vi.mock("@/actions/reply-or-forward", () => ({ replyOrForward: replyOrForwardMock }));
 
+const markThreadReadMock = vi.hoisted(() => vi.fn());
+const moveThreadMock = vi.hoisted(() => vi.fn());
+vi.mock("@/actions/thread-actions", () => ({ markThreadRead: markThreadReadMock, moveThread: moveThreadMock }));
+
 import MailPage from "./page";
 
 describe("MailPage", () => {
@@ -38,6 +42,58 @@ describe("MailPage", () => {
     sendMessageMock.mockReset().mockResolvedValue({ threadId: "t1", messageId: "m1" });
     createLabelMock.mockReset();
     replyOrForwardMock.mockReset().mockResolvedValue({ threadId: "t1", messageId: "m2" });
+    markThreadReadMock.mockReset().mockResolvedValue(undefined);
+    moveThreadMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  const oneMessageThread = {
+    id: "thread-1",
+    subject: "Hi there",
+    messages: [
+      {
+        id: "msg-1",
+        direction: "inbound",
+        fromAddress: "Friend <friend@example.com>",
+        toAddresses: ["hello@m.a1024.dev"],
+        ccAddresses: [],
+        subject: "Hi there",
+        bodyHtml: "<p>hi</p>",
+        bodyText: "hi",
+        isRead: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        attachments: [],
+      },
+    ],
+  };
+
+  it("marks an unread thread read when it is opened", async () => {
+    getThreadsForLabelMock.mockResolvedValue([
+      { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: true, lastMessageAt: "2026-01-01T00:00:00.000Z", correspondent: "Friend <friend@example.com>", messageCount: 1 },
+    ]);
+    getThreadWithMessagesMock.mockResolvedValue(oneMessageThread);
+
+    render(<MailPage />);
+    fireEvent.click(await screen.findByText("Hi there"));
+
+    await waitFor(() => expect(markThreadReadMock).toHaveBeenCalledWith({ threadId: "thread-1" }));
+  });
+
+  it("archives the open thread from the reader toolbar and removes it from the list", async () => {
+    getThreadsForLabelMock.mockResolvedValue([
+      { id: "thread-1", subject: "Hi there", snippet: "hello", isUnread: false, lastMessageAt: "2026-01-01T00:00:00.000Z", correspondent: "Friend <friend@example.com>", messageCount: 1 },
+    ]);
+    getThreadWithMessagesMock.mockResolvedValue(oneMessageThread);
+
+    render(<MailPage />);
+    fireEvent.click(await screen.findByText("Hi there"));
+    await screen.findByRole("button", { name: "Reply to Friend" });
+
+    const archiveButtons = screen.getAllByRole("button", { name: "Archive" });
+    fireEvent.click(archiveButtons.at(-1)!);
+
+    await waitFor(() => expect(moveThreadMock).toHaveBeenCalledWith({ threadId: "thread-1", fromLabelId: "label-1", to: "Archive" }));
+    expect(screen.queryByText("Hi there")).not.toBeInTheDocument();
+    expect(markThreadReadMock).not.toHaveBeenCalled();
   });
 
   it("base64-encodes a selected attachment and includes it in the sendMessage call, not an empty array", async () => {

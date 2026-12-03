@@ -2,11 +2,10 @@
 import { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { X } from "lucide-react";
+import { X, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import type { ComposeAddressOption } from "@/components/mail/compose-modal";
+import { ROW, FIELD, EDITOR, type ComposeAddressOption } from "@/components/mail/compose-modal";
 
 export type ReplyForwardMode = "reply" | "reply-all" | "forward";
 
@@ -86,38 +85,51 @@ export function ReplyForwardModal({ mode, parentMessage, addresses, onSend, onCl
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex animate-in items-end justify-end bg-[rgb(1_10_9/0.55)] fade-in-0 duration-150 supports-backdrop-filter:backdrop-blur-[5px] sm:p-6">
       <div
         role="dialog"
         aria-label={TITLES[mode]}
-        className="flex max-h-[90vh] w-full max-w-lg animate-in flex-col rounded-2xl border border-border bg-card fade-in-0 zoom-in-95 shadow-xl duration-150"
+        className="flex h-[92dvh] w-full animate-in flex-col overflow-hidden rounded-t-2xl border border-border bg-card slide-in-from-bottom-4 fade-in-0 shadow-[0_25px_80px_rgb(0_0_0/0.35)] duration-200 sm:h-[min(600px,calc(100dvh-48px))] sm:max-w-[540px] sm:rounded-2xl"
       >
-        <div className="flex items-center justify-between border-b p-4">
-          <h2 className="text-sm font-semibold">{TITLES[mode]}</h2>
-          <Button variant="ghost" size="icon-sm" onClick={onClose}>
+        <div className="flex h-13 shrink-0 items-center justify-between bg-muted pr-3 pl-5">
+          <h2 className="font-heading text-sm font-semibold">{TITLES[mode]}</h2>
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
             <X />
           </Button>
         </div>
-        <div className="overflow-y-auto p-5 space-y-3">
-          <Select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)} className="h-10">
-            {addresses.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}</option>
-            ))}
-          </Select>
-          {mode === "forward" && (
-            <Input aria-label="To" value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} placeholder="To" />
-          )}
-          <div className="min-h-[160px] rounded-lg border border-input bg-background p-3 text-sm focus-within:ring-2 focus-within:ring-ring">
-            <EditorContent editor={editor} className="prose prose-sm max-w-none focus:outline-none" />
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className={ROW}>
+            <span className="w-14 shrink-0">From</span>
+            <div className="flex-1">
+              <Select aria-label="From" value={addressId} onChange={(e) => setAddressId(e.target.value)} className={`${FIELD} pr-8`}>
+                {addresses.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </Select>
+            </div>
           </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {mode === "forward" && (
+            <label className={ROW}>
+              <span className="w-14 shrink-0">To</span>
+              <input autoFocus value={additionalTo} onChange={(e) => setAdditionalTo(e.target.value)} className={FIELD} />
+            </label>
+          )}
+          <div className={EDITOR}>
+            <EditorContent editor={editor} className="max-w-none" />
+          </div>
+          {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
         </div>
-        <div className="flex justify-end gap-2 border-t p-4">
-          <Button variant="outline" onClick={onClose} disabled={sending}>
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
+          <Button variant="ghost" onClick={onClose} disabled={sending}>
             Cancel
           </Button>
-          <Button disabled={!canSend} onClick={() => void handleSend()}>
+          <Button
+            disabled={!canSend}
+            onClick={() => void handleSend()}
+            className="h-9 min-w-24 bg-spark px-4 font-semibold text-spark-foreground hover:bg-spark/85"
+          >
             {sending ? "Sending…" : "Send"}
+            <Send />
           </Button>
         </div>
       </div>
