@@ -90,22 +90,30 @@ export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[
   });
 
   const filtered = addressFilter ? await applyAddressFilter(rows, addressFilter) : rows;
+  const ownedHostnames = new Set((await db.query.domains.findMany()).map((d) => d.hostname.toLowerCase()));
 
   return filtered.map((t) => ({
     id: t.id,
     subject: t.subject,
     snippet: t.messages[0]?.snippet ?? "",
-    isUnread: t.messages.some((m) => !m.isRead),
+    // Only received mail can be unread: sent and replied messages are never marked read.
+    isUnread: t.messages.some((m) => m.direction === "inbound" && !m.isRead),
     lastMessageAt: t.lastMessageAt.toISOString(),
     correspondent: correspondentOf(t.messages[0]),
-    ownAddress: ownAddressOf(t.messages[0]),
+    ownAddress: ownAddressOf(t.messages[0], ownedHostnames),
     messageCount: t.messages.length,
   }));
 }
 
-function ownAddressOf(message?: { direction: string; fromAddress: string; toAddresses: string[] }): string {
+function ownAddressOf(
+  message: { direction: string; fromAddress: string; toAddresses: string[]; ccAddresses: string[] } | undefined,
+  ownedHostnames: Set<string>,
+): string {
   if (!message) return "";
-  return message.direction === "outbound" ? message.fromAddress : (message.toAddresses[0] ?? "");
+  if (message.direction === "outbound") return message.fromAddress;
+  const recipients = [...message.toAddresses, ...message.ccAddresses];
+  const hostOf = (raw: string) => raw.replace(/.*<|>.*/g, "").split("@")[1]?.trim().toLowerCase() ?? "";
+  return recipients.find((r) => ownedHostnames.has(hostOf(r))) ?? "";
 }
 
 function correspondentOf(message?: { direction: string; fromAddress: string; toAddresses: string[] }): string {

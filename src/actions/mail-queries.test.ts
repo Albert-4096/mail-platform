@@ -8,6 +8,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { getAddresses, getLabels, getThreadsForLabel, getThreadWithMessages } from "./mail-queries";
 import { db } from "@/db/client";
+import { eq } from "drizzle-orm";
 import { domains, addresses, labels, threads, messages, messageLabels, attachments } from "@/db/schema";
 
 describe("mail-queries", () => {
@@ -110,6 +111,35 @@ describe("mail-queries", () => {
         messageCount: 2,
       });
       expect(typeof result[0]!.lastMessageAt).toBe("string");
+    });
+
+    it("never counts an unread outbound message as unread, and names the owned recipient", async () => {
+      await db.insert(domains).values({ hostname: "m.a1024.dev", displayName: "Test" });
+      const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
+      const [thread] = await db.insert(threads).values({ subject: "Hi" }).returning();
+      const [inbound] = await db.insert(messages).values({
+        threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
+        toAddresses: ["friend@other.example"], ccAddresses: ["Me <hello@m.a1024.dev>"], subject: "Hi", bodyHtml: "", bodyText: "",
+        snippet: "", status: "received", messageIdHeader: "<in@example.com>", isRead: true,
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      }).returning();
+      const [outbound] = await db.insert(messages).values({
+        threadId: thread!.id, direction: "outbound", fromAddress: "Me <hello@m.a1024.dev>",
+        toAddresses: ["a@example.com"], ccAddresses: [], subject: "Re: Hi", bodyHtml: "", bodyText: "",
+        snippet: "", status: "sent", messageIdHeader: "<out@example.com>", isRead: false,
+        createdAt: new Date("2026-01-01T00:01:00Z"),
+      }).returning();
+      await db.insert(messageLabels).values([
+        { messageId: inbound!.id, labelId: label!.id },
+        { messageId: outbound!.id, labelId: label!.id },
+      ]);
+
+      const [summary] = await getThreadsForLabel({ labelId: label!.id });
+      expect(summary).toMatchObject({ isUnread: false, correspondent: "a@example.com", ownAddress: "Me <hello@m.a1024.dev>" });
+
+      await db.delete(messages).where(eq(messages.id, outbound!.id));
+      const [inboundOnly] = await getThreadsForLabel({ labelId: label!.id });
+      expect(inboundOnly!.ownAddress).toBe("Me <hello@m.a1024.dev>");
     });
 
     it("rejects a non-uuid labelId", async () => {
