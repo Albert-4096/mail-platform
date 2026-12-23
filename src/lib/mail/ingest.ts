@@ -9,7 +9,7 @@ import { findMatchingThread, type ThreadableMessage } from "./threading";
 import { parseMailbox } from "./display";
 import { getAdminUserId, getAllAddresses, getRecipientUserIds } from "./owners";
 import { textToHtml } from "./text-to-html";
-import { getResendClient } from "@/lib/resend";
+import { getResendClient, type ResendAccount } from "@/lib/resend";
 import { publishEvent } from "@/lib/events";
 import { sendNtfyNotification } from "@/lib/ntfy";
 import { sendPush } from "@/lib/push";
@@ -44,8 +44,8 @@ export interface InboundMessage {
 
 const bareEmail = (raw: string) => parseMailbox(raw).email.toLowerCase();
 
-export async function processInboundEmail(data: InboundWebhookData): Promise<void> {
-  const resend = getResendClient();
+export async function processInboundEmail(data: InboundWebhookData, account: ResendAccount = "main"): Promise<void> {
+  const resend = getResendClient(account);
   // The webhook payload is metadata-only; the full body/attachments are fetched separately.
   // The installed resend SDK wraps this in a { data, error } envelope (confirmed against the
   // SDK's own .d.ts types), and each attachment entry carries only metadata (id/filename/size/

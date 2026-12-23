@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const sendMock = vi.fn();
+const keys: string[] = [];
 vi.mock("resend", () => {
   class Resend {
-    constructor() {}
+    constructor(key: string) {
+      keys.push(key);
+    }
     emails = { send: sendMock };
   }
   return { Resend };
@@ -30,6 +33,16 @@ describe("sendEmailWithRetry", () => {
     sendMock.mockResolvedValue({ data: { id: "abc123" }, error: null });
     const result = await sendEmailWithRetry(baseParams);
     expect(result).toEqual({ id: "abc123" });
+  });
+
+  it("uses the second account's key only for its own domain", async () => {
+    process.env.RESEND_EXTRA_DOMAIN = "second.example";
+    process.env.RESEND_EXTRA_API_KEY = "extra-key";
+    sendMock.mockResolvedValue({ data: { id: "abc123" }, error: null });
+    keys.length = 0;
+    await sendEmailWithRetry({ ...baseParams, from: "Team <contact@second.example>" });
+    await sendEmailWithRetry(baseParams);
+    expect(keys).toEqual(["extra-key", "test-key"]);
   });
 
   it("retries on rate_limit_exceeded and eventually succeeds", async () => {

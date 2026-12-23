@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
+import type { ResendAccount } from "@/lib/resend";
 import { verifyResendWebhook } from "@/lib/webhook-verify";
 import { db } from "@/db/client";
 import { webhookEvents } from "@/db/schema";
@@ -43,7 +44,14 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ error: "webhook_not_configured" }, { status: 500 });
   }
 
-  const result = verifyResendWebhook(rawBody, svixHeaders, secret);
+  // The secret that matches the signature says which Resend account holds the mail.
+  let account: ResendAccount = "main";
+  let result = verifyResendWebhook(rawBody, svixHeaders, secret);
+  const extraSecret = process.env.RESEND_EXTRA_WEBHOOK_SECRET;
+  if (!result.valid && extraSecret) {
+    account = "extra";
+    result = verifyResendWebhook(rawBody, svixHeaders, extraSecret);
+  }
   if (!result.valid) {
     return NextResponse.json({ error: "invalid_signature" }, { status: 401 });
   }
@@ -91,7 +99,7 @@ export async function POST(req: Request): Promise<Response> {
     // Intentionally not awaited: acknowledge Resend immediately and do the
     // heavier work (body fetch, sanitization, attachment storage) in the
     // background of this same long-lived process (spec §3 — "ack fast").
-    void processInboundEmail(inboundData).catch((err) => {
+    void processInboundEmail(inboundData, account).catch((err) => {
       console.error("processInboundEmail failed", { eventId, err });
     });
   }

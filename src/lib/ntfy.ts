@@ -14,6 +14,7 @@ export async function sendNtfyNotification(notification: NtfyNotification): Prom
   if (!baseUrl || !topic) return;
 
   const headers: Record<string, string> = { "Content-Type": "text/plain; charset=utf-8" };
+  if (process.env.NTFY_TOKEN) headers["Authorization"] = `Bearer ${process.env.NTFY_TOKEN}`;
   if (notification.title) headers["Title"] = notification.title;
   if (notification.tags?.length) headers["Tags"] = notification.tags.join(",");
   if (notification.click) headers["Click"] = notification.click;

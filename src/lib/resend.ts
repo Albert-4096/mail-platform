@@ -1,18 +1,27 @@
 import { Resend } from "resend";
+import { parseMailbox } from "@/lib/mail/display";
 
-let client: Resend | null = null;
+// One domain (RESEND_EXTRA_DOMAIN) may live in a second Resend account with its own key.
+export type ResendAccount = "main" | "extra";
 
-export function getResendClient(): Resend {
-  if (!client) {
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) throw new Error("RESEND_API_KEY is not set");
-    client = new Resend(apiKey);
-  }
-  return client;
+const KEY_ENV = { main: "RESEND_API_KEY", extra: "RESEND_EXTRA_API_KEY" } as const;
+
+const clients: Partial<Record<ResendAccount, Resend>> = {};
+
+export function getResendClient(account: ResendAccount = "main"): Resend {
+  const apiKey = process.env[KEY_ENV[account]];
+  if (!apiKey) throw new Error(`${KEY_ENV[account]} is not set`);
+  return (clients[account] ??= new Resend(apiKey));
 }
 
 export function resetResendClient(): void {
-  client = null;
+  delete clients.main;
+  delete clients.extra;
+}
+
+function accountForSender(from: string): ResendAccount {
+  const hostname = parseMailbox(from).email.split("@")[1]?.toLowerCase();
+  return hostname && hostname === process.env.RESEND_EXTRA_DOMAIN?.toLowerCase() ? "extra" : "main";
 }
 
 export interface SendEmailParams {
@@ -34,7 +43,7 @@ export async function sendEmailWithRetry(
   params: SendEmailParams,
   attempt = 1,
 ): Promise<{ id: string }> {
-  const resend = getResendClient();
+  const resend = getResendClient(accountForSender(params.from));
   const { data, error } = await resend.emails.send({
     from: params.from,
     to: params.to,

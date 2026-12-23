@@ -22,8 +22,8 @@ const validInboundData = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
-function signedRequest(body: unknown, id = "msg_" + Math.random().toString(36).slice(2)) {
-  const wh = new Webhook(secret);
+function signedRequest(body: unknown, id = "msg_" + Math.random().toString(36).slice(2), signWith = secret) {
+  const wh = new Webhook(signWith);
   const payload = JSON.stringify(body);
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const signature = wh.sign(id, new Date(Number(timestamp) * 1000), payload);
@@ -55,7 +55,21 @@ describe("POST /api/webhooks/resend", () => {
     expect(res.status).toBe(200);
     expect(processInboundEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({ email_id: "e1", message_id: "<a@example.com>" }),
+      "main",
     );
+  });
+
+  it("reads mail signed with the second secret from the second account", async () => {
+    const extra = "whsec_" + Buffer.from("second-secret-32-bytes-long-0000").toString("base64");
+    const body = { type: "email.received", data: validInboundData };
+    expect((await POST(signedRequest(body, undefined, extra))).status).toBe(401);
+    process.env.RESEND_EXTRA_WEBHOOK_SECRET = extra;
+    try {
+      expect((await POST(signedRequest(body, undefined, extra))).status).toBe(200);
+    } finally {
+      delete process.env.RESEND_EXTRA_WEBHOOK_SECRET;
+    }
+    expect(processInboundEmailMock).toHaveBeenCalledWith(expect.objectContaining({ email_id: "e1" }), "extra");
   });
 
   it("rejects a malformed email.received payload with 400 and does not process or record it", async () => {
