@@ -12,8 +12,9 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string;
   try {
-    await requireVerifiedSession();
+    userId = (await requireVerifiedSession()).user.id;
   } catch {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
   }
@@ -24,8 +25,11 @@ export async function GET(
     return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400 });
   }
 
-  const attachment = await db.query.attachments.findFirst({ where: eq(attachments.id, idResult.data) });
-  if (!attachment) {
+  const attachment = await db.query.attachments.findFirst({
+    where: eq(attachments.id, idResult.data),
+    with: { message: { columns: {}, with: { thread: { columns: { userId: true } } } } },
+  });
+  if (!attachment || attachment.message.thread.userId !== userId) {
     return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
   }
 

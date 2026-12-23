@@ -1,0 +1,9 @@
+{
+  "name": "mail-inbound",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  // Secrets, set by setup.sh: INBOUND_SECRET (same value as the app's) and FORWARDS (JSON).
+  "vars": { "INBOUND_URL": "https://mail.alberyt.xyz/api/inbound" }
+}

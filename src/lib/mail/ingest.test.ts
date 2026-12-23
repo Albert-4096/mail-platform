@@ -18,6 +18,7 @@ vi.mock("@/lib/ntfy", () => ({ sendNtfyNotification: sendNtfyNotificationMock })
 
 import { processInboundEmail } from "./ingest";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { labels, messages, threads, attachments as attachmentsTable } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { mkdir, rm, readFile } from "node:fs/promises";
@@ -27,6 +28,7 @@ const fetchMock = vi.fn();
 
 describe("processInboundEmail", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     publishEventMock.mockReset();
     sendNtfyNotificationMock.mockReset();
     sendNtfyNotificationMock.mockResolvedValue(undefined);
@@ -116,7 +118,7 @@ describe("processInboundEmail", () => {
   });
 
   it("threads a reply onto the parent's thread via In-Reply-To", async () => {
-    const [thread] = await db.insert(threads).values({ subject: "Original" }).returning();
+    const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Original" }).returning();
     await db.insert(messages).values({
       threadId: thread!.id,
       direction: "outbound",
@@ -157,7 +159,7 @@ describe("processInboundEmail", () => {
     // check does exact string comparison, so this exercises the case-insensitive normalization
     // this call site is responsible for applying (both to the DB candidate rows and to the
     // inbound message's own from/to).
-    const [thread] = await db.insert(threads).values({ subject: "Weekly sync" }).returning();
+    const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Weekly sync" }).returning();
     await db.insert(messages).values({
       threadId: thread!.id,
       direction: "outbound",
@@ -197,7 +199,7 @@ describe("processInboundEmail", () => {
     // Compensating fix for a known gap in Task 12's findMatchingThread: its fallback
     // match order is whatever the candidates array happens to contain, since it does no
     // sorting itself. This exercises this call site's explicit orderBy desc(createdAt).
-    const [olderThread] = await db.insert(threads).values({ subject: "Status update" }).returning();
+    const [olderThread] = await db.insert(threads).values({ userId: "admin", subject: "Status update" }).returning();
     await db.insert(messages).values({
       threadId: olderThread!.id,
       direction: "outbound",
@@ -213,7 +215,7 @@ describe("processInboundEmail", () => {
       createdAt: new Date("2026-01-01T00:00:00Z"),
     });
 
-    const [newerThread] = await db.insert(threads).values({ subject: "Status update" }).returning();
+    const [newerThread] = await db.insert(threads).values({ userId: "admin", subject: "Status update" }).returning();
     await db.insert(messages).values({
       threadId: newerThread!.id,
       direction: "outbound",

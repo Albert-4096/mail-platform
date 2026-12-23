@@ -1,7 +1,8 @@
 import {
-  pgTable, uuid, text, boolean, timestamp, jsonb, integer, primaryKey, uniqueIndex,
+  pgTable, uuid, text, boolean, timestamp, jsonb, integer, primaryKey, uniqueIndex, unique, index,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
+import { user } from "./auth-schema";
 
 export const domains = pgTable("domains", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -22,6 +23,8 @@ export const signatures = pgTable("signatures", {
 export const addresses = pgTable("addresses", {
   id: uuid("id").primaryKey().defaultRandom(),
   domainId: uuid("domain_id").notNull().references(() => domains.id, { onDelete: "cascade" }),
+  // null = the admin's (addresses seeded before the first account exists).
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
   localPart: text("local_part").notNull(),
   displayName: text("display_name").notNull(),
   defaultSignatureId: uuid("default_signature_id").references(() => signatures.id, { onDelete: "set null" }),
@@ -33,17 +36,24 @@ export const addresses = pgTable("addresses", {
 
 export const labels = pgTable("labels", {
   id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull().unique(),
+  // null = a system label shared by every user.
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
   isSystem: boolean("is_system").notNull().default(false),
   color: text("color").notNull().default("#6b7280"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  unique("labels_user_name_unique").on(t.userId, t.name).nullsNotDistinct(),
+]);
 
 export const threads = pgTable("threads", {
   id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   subject: text("subject").notNull().default(""),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  index("threads_user_id_idx").on(t.userId),
+]);
 
 export const messageStatusValues = [
   "draft", "queued", "sent", "delivered", "bounced", "complained", "received", "failed",
@@ -71,7 +81,8 @@ export const messages = pgTable("messages", {
   resendId: text("resend_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex("messages_message_id_header_unique").on(t.messageIdHeader),
+  // One email can be in several mailboxes, and mail to yourself is in one thread twice.
+  uniqueIndex("messages_thread_message_id_unique").on(t.threadId, t.messageIdHeader, t.direction),
 ]);
 
 export const messageLabels = pgTable("message_labels", {
@@ -97,6 +108,20 @@ export const webhookEvents = pgTable("webhook_events", {
   type: text("type").notNull(),
   payload: jsonb("payload").notNull(),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const invites = pgTable("invites", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().unique().references(() => user.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  endpoint: text("endpoint").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const domainsRelations = relations(domains, ({ many }) => ({

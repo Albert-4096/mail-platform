@@ -8,11 +8,13 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { createLabel, deleteLabel, addLabelToMessage, removeLabelFromMessage } from "./labels";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { labels, messages, threads, messageLabels } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 
 describe("label actions", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
     await db.delete(labels);
   });
@@ -42,7 +44,7 @@ describe("label actions", () => {
 
   it("adds and removes a label on a message, idempotently on add", async () => {
     const label = await createLabel({ name: "Starred" });
-    const [thread] = await db.insert(threads).values({ subject: "Test" }).returning();
+    const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Test" }).returning();
     const [message] = await db.insert(messages).values({
       threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
       toAddresses: [], ccAddresses: [], subject: "Test", bodyHtml: "", bodyText: "",

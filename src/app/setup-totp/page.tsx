@@ -13,6 +13,7 @@ export default function SetupTotpPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [totpURI, setTotpURI] = useState<string | null>(null);
+  const [qrCode, setQrCode] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export default function SetupTotpPage() {
     try {
       const result = await enrollTotp({ password });
       setTotpURI(result.totpURI);
+      setQrCode(result.qrCode);
       setBackupCodes(result.backupCodes);
     } catch {
       setError("Could not start two-factor setup. Check your password and try again.");
@@ -92,9 +94,15 @@ export default function SetupTotpPage() {
     <AuthCard
       icon={ShieldCheck}
       title="Configure Authenticator"
-      description="Add this key to your authenticator app (1Password, Bitwarden, Google Authenticator, etc.)"
+      description="Scan the code with your authenticator app. On the phone itself, use the button."
       maxWidthClassName="max-w-lg"
     >
+      <div className="flex flex-col items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL, nothing to optimize */}
+        <img src={qrCode} alt="QR code for your authenticator app" className="size-44 rounded-lg" />
+        <a href={totpURI} className="text-sm font-medium text-primary underline underline-offset-4">Open in authenticator app</a>
+      </div>
+
       <div className="space-y-3 rounded-lg border border-border bg-muted/50 p-4">
         <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           <Key className="h-3.5 w-3.5" />

@@ -2,8 +2,9 @@ import { requireVerifiedSession } from "@/lib/require-session";
 import { mailEvents, type MailEvent } from "@/lib/events";
 
 export async function GET(req: Request): Promise<Response> {
+  let userId: string;
   try {
-    await requireVerifiedSession();
+    userId = (await requireVerifiedSession()).user.id;
   } catch {
     return new Response("Unauthorized", { status: 401 });
   }
@@ -21,6 +22,7 @@ export async function GET(req: Request): Promise<Response> {
         return;
       }
       const listener = (event: MailEvent) => {
+        if (event.userId !== userId) return;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       };
       mailEvents.on("event", listener);

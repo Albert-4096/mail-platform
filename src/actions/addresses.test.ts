@@ -8,11 +8,13 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { createAddress } from "./addresses";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { domains, addresses } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 describe("address actions", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
     await db.delete(domains); // cascades addresses
   });

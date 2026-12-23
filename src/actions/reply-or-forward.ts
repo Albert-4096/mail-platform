@@ -1,16 +1,18 @@
 "use server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import {
-  messages, threads, attachments as attachmentsTable, labels, messageLabels, addresses, domains,
+  messages, threads, attachments as attachmentsTable, labels, messageLabels,
 } from "@/db/schema";
 import { buildReplyHeaders, buildForwardSubject } from "@/lib/mail/threading";
 import { generateMessageId } from "@/lib/mail/message-id";
 import { parseAddressList } from "@/lib/mail/addresses";
+import { getSendingAddress, getUserAddresses } from "@/lib/mail/owners";
+import { parseMailbox } from "@/lib/mail/display";
 import { sendEmailWithRetry } from "@/lib/resend";
 
 const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
@@ -25,22 +27,22 @@ const ReplyInput = z.object({
 }).strict();
 
 export async function replyOrForward(input: unknown): Promise<{ threadId: string; messageId: string }> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
 
   const parsed = ReplyInput.parse(input);
 
-  const parent = await db.query.messages.findFirst({ where: eq(messages.id, parsed.parentMessageId) });
-  if (!parent) throw new Error("parent_not_found");
+  const parent = await db.query.messages.findFirst({
+    where: eq(messages.id, parsed.parentMessageId),
+    with: { thread: { columns: { userId: true } } },
+  });
+  if (!parent || parent.thread.userId !== user.id) throw new Error("parent_not_found");
 
   // Resolve the real sender identity server-side from addressId, the same way
   // sendMessage does — never trust a client-supplied fromAddress/fromDomain.
-  const address = await db.query.addresses.findFirst({ where: eq(addresses.id, parsed.addressId) });
-  if (!address) throw new Error("unknown_address");
-  const domain = await db.query.domains.findFirst({ where: eq(domains.id, address.domainId) });
-  if (!domain) throw new Error("unknown_domain");
+  const address = await getSendingAddress(user.id, parsed.addressId);
 
-  const fromAddress = `${address.displayName} <${address.localPart}@${domain.hostname}>`;
-  const messageIdHeader = generateMessageId(domain.hostname);
+  const fromAddress = `${address.displayName} <${address.localPart}@${address.hostname}>`;
+  const messageIdHeader = generateMessageId(address.hostname);
   let subject: string;
   let to: string[];
   let cc: string[] = [];
@@ -74,7 +76,7 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     const totalBytes = outgoingAttachments.reduce((sum, a) => sum + a.content.length, 0);
     if (totalBytes > MAX_ATTACHMENTS_BYTES) throw new Error("attachments_too_large");
 
-    const [newThread] = await db.insert(threads).values({ subject }).returning();
+    const [newThread] = await db.insert(threads).values({ userId: user.id, subject }).returning();
     threadId = newThread!.id;
   } else {
     const replyHeaders = buildReplyHeaders({
@@ -87,17 +89,12 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     references = replyHeaders.references;
     to = [parent.replyTo ?? parent.fromAddress];
     if (parsed.mode === "reply-all") {
-      // Exclude every configured send-as address (not just the one used to send this
+      // Exclude every send-as address of this user (not just the one used to send this
       // reply) case-insensitively, so replying-all with multiple send-as identities
       // never CC's yourself under a different owned address or a different casing.
-      const allAddresses = await db.query.addresses.findMany({ with: { domain: true } });
-      const ownedEmails = new Set(
-        allAddresses
-          .filter((a) => a.domain)
-          .map((a) => `${a.localPart}@${a.domain!.hostname}`.toLowerCase()),
-      );
+      const ownedEmails = new Set((await getUserAddresses(user.id)).map((a) => a.email));
       cc = [...new Set([...parent.toAddresses, ...parent.ccAddresses])]
-        .filter((a) => !ownedEmails.has(a.toLowerCase()));
+        .filter((a) => !ownedEmails.has(parseMailbox(a).email.toLowerCase()));
     }
   }
 
@@ -118,7 +115,7 @@ export async function replyOrForward(input: unknown): Promise<{ threadId: string
     referencesHeader: references,
   }).returning();
 
-  const sentLabel = await db.query.labels.findFirst({ where: eq(labels.name, "Sent") });
+  const sentLabel = await db.query.labels.findFirst({ where: and(eq(labels.name, "Sent"), eq(labels.isSystem, true)) });
   if (sentLabel) {
     await db.insert(messageLabels).values({ messageId: message!.id, labelId: sentLabel.id });
   }

@@ -3,13 +3,22 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
-import { labels, messages, messageLabels } from "@/db/schema";
+import { labels, messages, messageLabels, threads } from "@/db/schema";
+
+async function assertOwnThread(userId: string, threadId: string): Promise<void> {
+  const thread = await db.query.threads.findFirst({
+    where: and(eq(threads.id, threadId), eq(threads.userId, userId)),
+    columns: { id: true },
+  });
+  if (!thread) throw new Error("thread_not_found");
+}
 
 const MarkThreadReadInput = z.object({ threadId: z.string().uuid() }).strict();
 
 export async function markThreadRead(input: unknown): Promise<void> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
   const { threadId } = MarkThreadReadInput.parse(input);
+  await assertOwnThread(user.id, threadId);
 
   await db.update(messages).set({ isRead: true }).where(eq(messages.threadId, threadId));
 }
@@ -23,10 +32,11 @@ const MoveThreadInput = z.object({
 }).strict();
 
 export async function moveThread(input: unknown): Promise<void> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
   const { threadId, fromLabelId, to } = MoveThreadInput.parse(input);
+  await assertOwnThread(user.id, threadId);
 
-  const target = await db.query.labels.findFirst({ where: eq(labels.name, to) });
+  const target = await db.query.labels.findFirst({ where: and(eq(labels.name, to), eq(labels.isSystem, true)) });
   if (!target) throw new Error("label_not_found");
 
   const rows = await db.query.messages.findMany({

@@ -92,3 +92,16 @@ To tear down (including volumes — this deletes all mail data):
 ```
 docker compose down -v
 ```
+
+## More than one person
+
+Mailboxes are per user. The first account is the admin, who adds people and
+addresses in Settings. A sign-in link works once, for 7 days, and also serves as
+recovery for a lost password or authenticator.
+
+## Receiving through Cloudflare instead of Resend
+
+`worker/` is a Cloudflare Email Worker. It forwards copies to normal inboxes and
+posts the raw message to `/api/inbound`. Set `INBOUND_SECRET` in `.env` and as a
+Worker secret, set the Worker secret `FORWARDS` (JSON, see `worker/src/index.js`),
+deploy it, and point the domain's Email Routing catch-all rule at `mail-inbound`.

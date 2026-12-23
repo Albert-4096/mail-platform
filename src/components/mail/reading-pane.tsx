@@ -34,6 +34,7 @@ function fileKind(filename: string): string {
 
 // A readable default for plain mail; a message's own styles still win.
 const FRAME_BASE_STYLE =
+  '<base target="_blank">' +
   "<style>body{margin:18px 20px;font:15px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d2b28;word-wrap:break-word}img{max-width:100%;height:auto}</style>";
 
 function MessageBlock({ message, last }: { message: ReadingPaneMessage; last: boolean }) {
@@ -90,7 +91,8 @@ function MessageBlock({ message, last }: { message: ReadingPaneMessage; last: bo
       <iframe
         title="message-body"
         data-testid="message-frame"
-        sandbox=""
+        // No scripts and no same-origin access: links may only open a new tab.
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
         srcDoc={displayHtml}
         className={`w-full rounded-lg border border-border bg-white ${last ? "h-[min(68vh,44rem)]" : "h-80"}`}
       />

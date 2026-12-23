@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { ReadingPane } from "./reading-pane";
 
 describe("ReadingPane", () => {
-  it("renders the iframe fully sandboxed", () => {
+  it("renders the iframe sandboxed: links may open a tab, scripts never run", () => {
     render(
       <ReadingPane
         messages={[
@@ -12,7 +12,7 @@ describe("ReadingPane", () => {
       />,
     );
     const frame = screen.getByTestId("message-frame");
-    expect(frame).toHaveAttribute("sandbox", "");
+    expect(frame).toHaveAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
   });
 
   it("shows a load-images gate when images are blocked, and reveals them on click", () => {

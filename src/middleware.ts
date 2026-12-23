@@ -10,6 +10,8 @@ export function middleware(req: NextRequest): NextResponse {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "connect-src 'self'",
+    // Without this, workers fall back to script-src, which needs a nonce.
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
@@ -31,5 +33,7 @@ export function middleware(req: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: "/((?!_next/static|_next/image|favicon.ico).*)",
+  // api/inbound carries raw mail up to 25 MiB, and Next buffers (and truncates at
+  // 10 MB) every body that passes through middleware.
+  matcher: "/((?!_next/static|_next/image|favicon.ico|api/inbound).*)",
 };

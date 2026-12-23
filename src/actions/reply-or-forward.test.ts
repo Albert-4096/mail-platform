@@ -13,6 +13,7 @@ import path from "node:path";
 import { auth } from "@/lib/auth";
 import { replyOrForward } from "./reply-or-forward";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { threads, messages, attachments as attachmentsTable, domains, addresses } from "@/db/schema";
 
 describe("replyOrForward", () => {
@@ -21,6 +22,7 @@ describe("replyOrForward", () => {
   let addressId: string;
 
   beforeEach(async () => {
+    await seedUsers("admin");
     sendEmailWithRetryMock.mockReset();
     sendEmailWithRetryMock.mockResolvedValue({ id: "resend-xyz" });
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
@@ -37,7 +39,7 @@ describe("replyOrForward", () => {
     }).returning();
     addressId = address!.id;
 
-    const [thread] = await db.insert(threads).values({ subject: "Original subject" }).returning();
+    const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Original subject" }).returning();
     parentThreadId = thread!.id;
     const [parent] = await db.insert(messages).values({
       threadId: thread!.id,
@@ -75,7 +77,7 @@ describe("replyOrForward", () => {
   });
 
   it("reply-all cc's the parent's to/cc lists, excluding the sender and de-duplicating", async () => {
-    const [thread] = await db.insert(threads).values({ subject: "Group thread" }).returning();
+    const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Group thread" }).returning();
     const [parent] = await db.insert(messages).values({
       threadId: thread!.id,
       direction: "inbound",

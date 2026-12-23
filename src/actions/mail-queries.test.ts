@@ -8,11 +8,13 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { getAddresses, getLabels, getThreadsForLabel, getThreadWithMessages } from "./mail-queries";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { eq } from "drizzle-orm";
 import { domains, addresses, labels, threads, messages, messageLabels, attachments } from "@/db/schema";
 
 describe("mail-queries", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
 
     // Clear in FK-dependency order so re-running this suite against the shared dev
@@ -36,8 +38,8 @@ describe("mail-queries", () => {
 
       expect(result).toHaveLength(2);
       expect(result).toEqual(expect.arrayContaining([
-        { id: a1!.id, localPart: "hello", hostname: "m.a1024.dev", displayName: "Hello", isDefault: true },
-        { id: a2!.id, localPart: "sales", hostname: "m.a1024.dev", displayName: "Sales", isDefault: false },
+        { id: a1!.id, localPart: "hello", hostname: "m.a1024.dev", displayName: "Hello", isDefault: true, canSend: true },
+        { id: a2!.id, localPart: "sales", hostname: "m.a1024.dev", displayName: "Sales", isDefault: false, canSend: true },
       ]));
     });
 
@@ -76,7 +78,7 @@ describe("mail-queries", () => {
       const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
       const [otherLabel] = await db.insert(labels).values({ name: "Archive", isSystem: true }).returning();
 
-      const [thread] = await db.insert(threads).values({ subject: "Hello" }).returning();
+      const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Hello" }).returning();
       await db.insert(messages).values({
         threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: [], ccAddresses: [], subject: "Hello", bodyHtml: "", bodyText: "First",
@@ -90,7 +92,7 @@ describe("mail-queries", () => {
       await db.insert(messageLabels).values({ messageId: newer!.id, labelId: label!.id });
 
       // A thread carrying only a different label must not show up in this label's list.
-      const [otherThread] = await db.insert(threads).values({ subject: "Not this one" }).returning();
+      const [otherThread] = await db.insert(threads).values({ userId: "admin", subject: "Not this one" }).returning();
       const [otherMsg] = await db.insert(messages).values({
         threadId: otherThread!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: [], ccAddresses: [], subject: "Not this one", bodyHtml: "", bodyText: "X",
@@ -116,7 +118,7 @@ describe("mail-queries", () => {
     it("never counts an unread outbound message as unread, and names the owned recipient", async () => {
       await db.insert(domains).values({ hostname: "m.a1024.dev", displayName: "Test" });
       const [label] = await db.insert(labels).values({ name: "Inbox", isSystem: true }).returning();
-      const [thread] = await db.insert(threads).values({ subject: "Hi" }).returning();
+      const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Hi" }).returning();
       const [inbound] = await db.insert(messages).values({
         threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: ["friend@other.example"], ccAddresses: ["Me <hello@m.a1024.dev>"], subject: "Hi", bodyHtml: "", bodyText: "",
@@ -164,7 +166,7 @@ describe("mail-queries", () => {
         domainId: domain!.id, localPart: "albert", displayName: "Albert",
       }).returning();
 
-      const [matching] = await db.insert(threads).values({ subject: "To albert" }).returning();
+      const [matching] = await db.insert(threads).values({ userId: "admin", subject: "To albert" }).returning();
       const [matchingMsg] = await db.insert(messages).values({
         threadId: matching!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: ["albert@alberyt.xyz"], ccAddresses: [], subject: "To albert", bodyHtml: "", bodyText: "",
@@ -172,7 +174,7 @@ describe("mail-queries", () => {
       }).returning();
       await db.insert(messageLabels).values({ messageId: matchingMsg!.id, labelId: label!.id });
 
-      const [other] = await db.insert(threads).values({ subject: "To admin" }).returning();
+      const [other] = await db.insert(threads).values({ userId: "admin", subject: "To admin" }).returning();
       const [otherMsg] = await db.insert(messages).values({
         threadId: other!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: ["admin@alberyt.xyz"], ccAddresses: [], subject: "To admin", bodyHtml: "", bodyText: "",
@@ -193,7 +195,7 @@ describe("mail-queries", () => {
       const [domain] = await db.insert(domains).values({ hostname: "alberyt.xyz", displayName: "Alberyt" }).returning();
       await db.insert(addresses).values({ domainId: domain!.id, localPart: "albert", displayName: "Albert" });
 
-      const [unassigned] = await db.insert(threads).values({ subject: "Catch-all" }).returning();
+      const [unassigned] = await db.insert(threads).values({ userId: "admin", subject: "Catch-all" }).returning();
       const [unassignedMsg] = await db.insert(messages).values({
         threadId: unassigned!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: ["random12345@alberyt.xyz"], ccAddresses: [], subject: "Catch-all", bodyHtml: "", bodyText: "",
@@ -201,7 +203,7 @@ describe("mail-queries", () => {
       }).returning();
       await db.insert(messageLabels).values({ messageId: unassignedMsg!.id, labelId: label!.id });
 
-      const [known] = await db.insert(threads).values({ subject: "Known" }).returning();
+      const [known] = await db.insert(threads).values({ userId: "admin", subject: "Known" }).returning();
       const [knownMsg] = await db.insert(messages).values({
         threadId: known!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: ["albert@alberyt.xyz"], ccAddresses: [], subject: "Known", bodyHtml: "", bodyText: "",
@@ -217,7 +219,7 @@ describe("mail-queries", () => {
 
   describe("getThreadWithMessages", () => {
     it("returns the thread's messages in chronological order", async () => {
-      const [thread] = await db.insert(threads).values({ subject: "Chrono" }).returning();
+      const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Chrono" }).returning();
       const [first] = await db.insert(messages).values({
         threadId: thread!.id, direction: "inbound", fromAddress: "a@example.com",
         toAddresses: [], ccAddresses: [], subject: "Chrono", bodyHtml: "<p>1</p>", bodyText: "1",
@@ -250,13 +252,13 @@ describe("mail-queries", () => {
     });
 
     it("rejects a payload with an unknown field", async () => {
-      const [thread] = await db.insert(threads).values({ subject: "X" }).returning();
+      const [thread] = await db.insert(threads).values({ userId: "admin", subject: "X" }).returning();
       await expect(getThreadWithMessages({ threadId: thread!.id, evil: true })).rejects.toThrow();
     });
 
     it("rejects when there is no session", async () => {
       vi.mocked(auth.api.getSession).mockResolvedValue(null);
-      const [thread] = await db.insert(threads).values({ subject: "X" }).returning();
+      const [thread] = await db.insert(threads).values({ userId: "admin", subject: "X" }).returning();
       await expect(getThreadWithMessages({ threadId: thread!.id })).rejects.toThrow("unauthorized");
     });
   });

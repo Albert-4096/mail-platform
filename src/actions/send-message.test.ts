@@ -11,6 +11,7 @@ vi.mock("@/lib/resend", () => ({ sendEmailWithRetry: sendEmailWithRetryMock }));
 import { auth } from "@/lib/auth";
 import { sendMessage } from "./send-message";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { domains, addresses, messages } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
@@ -18,6 +19,7 @@ describe("sendMessage", () => {
   let addressId: string;
 
   beforeEach(async () => {
+    await seedUsers("admin");
     sendEmailWithRetryMock.mockReset();
     sendEmailWithRetryMock.mockResolvedValue({ id: "resend-abc" });
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);

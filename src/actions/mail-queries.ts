@@ -1,9 +1,11 @@
 "use server";
 import { z } from "zod";
-import { eq, inArray, asc, desc } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, asc, desc } from "drizzle-orm";
 import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
-import { labels, messages, messageLabels, threads, addresses } from "@/db/schema";
+import { parseMailbox } from "@/lib/mail/display";
+import { labels, messages, messageLabels, threads } from "@/db/schema";
+import { getAllAddresses, getUserAddresses } from "@/lib/mail/owners";
 
 export interface AddressOption {
   id: string;
@@ -11,23 +13,16 @@ export interface AddressOption {
   hostname: string;
   displayName: string;
   isDefault: boolean;
+  // false for a domain that still receives but can no longer send.
+  canSend: boolean;
 }
 
 export async function getAddresses(): Promise<AddressOption[]> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
 
-  const rows = await db.query.addresses.findMany({ with: { domain: true } });
-
-  return rows.map((a) => {
-    if (!a.domain) throw new Error("address_missing_domain");
-    return {
-      id: a.id,
-      localPart: a.localPart,
-      hostname: a.domain.hostname,
-      displayName: a.displayName,
-      isDefault: a.isDefault,
-    };
-  });
+  return (await getUserAddresses(user.id)).map(({ id, localPart, hostname, displayName, isDefault, canSend }) => ({
+    id, localPart, hostname, displayName, isDefault, canSend,
+  }));
 }
 
 export interface LabelSummary {
@@ -37,9 +32,12 @@ export interface LabelSummary {
 }
 
 export async function getLabels(): Promise<LabelSummary[]> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
 
-  const rows = await db.query.labels.findMany({ orderBy: [asc(labels.createdAt)] });
+  const rows = await db.query.labels.findMany({
+    where: or(isNull(labels.userId), eq(labels.userId, user.id)),
+    orderBy: [asc(labels.createdAt)],
+  });
   return rows.map((l) => ({ id: l.id, name: l.name, isSystem: l.isSystem }));
 }
 
@@ -73,7 +71,7 @@ const GetThreadsForLabelInput = z.object({
 }).strict();
 
 export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[]> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
   const { labelId: parsedLabelId, addressFilter } = GetThreadsForLabelInput.parse(input);
 
   const labeledMessages = await db.query.messageLabels.findMany({
@@ -84,12 +82,12 @@ export async function getThreadsForLabel(input: unknown): Promise<ThreadSummary[
   if (threadIds.length === 0) return [];
 
   const rows = await db.query.threads.findMany({
-    where: inArray(threads.id, threadIds),
+    where: and(inArray(threads.id, threadIds), eq(threads.userId, user.id)),
     orderBy: [desc(threads.lastMessageAt)],
     with: { messages: { orderBy: [desc(messages.createdAt)] } },
   });
 
-  const filtered = addressFilter ? await applyAddressFilter(rows, addressFilter) : rows;
+  const filtered = addressFilter ? await applyAddressFilter(rows, addressFilter, user.id) : rows;
   const ownedHostnames = new Set((await db.query.domains.findMany()).map((d) => d.hostname.toLowerCase()));
 
   return filtered.map((t) => ({
@@ -124,17 +122,15 @@ function correspondentOf(message?: { direction: string; fromAddress: string; toA
 async function applyAddressFilter<T extends { messages: { direction: string; fromAddress: string; toAddresses: string[]; ccAddresses: string[] }[] }>(
   rows: T[],
   filter: z.infer<typeof AddressFilter>,
+  userId: string,
 ): Promise<T[]> {
   if (filter.type === "address") {
-    const target = await db.query.addresses.findFirst({
-      where: eq(addresses.id, filter.addressId),
-      with: { domain: true },
-    });
-    if (!target?.domain) throw new Error("address_not_found");
-    const email = `${target.localPart}@${target.domain.hostname}`.toLowerCase();
+    const target = (await getUserAddresses(userId)).find((a) => a.id === filter.addressId);
+    if (!target) throw new Error("address_not_found");
+    const { email } = target;
 
     return rows.filter((t) => t.messages.some((m) =>
-      m.fromAddress.toLowerCase() === email
+      parseMailbox(m.fromAddress).email.toLowerCase() === email
       || m.toAddresses.some((a) => a.toLowerCase() === email)
       || m.ccAddresses.some((a) => a.toLowerCase() === email),
     ));
@@ -142,12 +138,10 @@ async function applyAddressFilter<T extends { messages: { direction: string; fro
 
   const [domainRows, addressRows] = await Promise.all([
     db.query.domains.findMany(),
-    db.query.addresses.findMany({ with: { domain: true } }),
+    getAllAddresses(),
   ]);
   const ownedHostnames = new Set(domainRows.map((d) => d.hostname.toLowerCase()));
-  const ownedAddresses = new Set(
-    addressRows.filter((a) => a.domain).map((a) => `${a.localPart}@${a.domain!.hostname}`.toLowerCase()),
-  );
+  const ownedAddresses = new Set(addressRows.map((a) => a.email));
   const isUnassigned = (email: string) => {
     const lower = email.toLowerCase();
     const hostname = lower.split("@")[1];
@@ -187,11 +181,11 @@ export interface ThreadWithMessages {
 const GetThreadWithMessagesInput = z.object({ threadId: z.string().uuid() }).strict();
 
 export async function getThreadWithMessages(input: unknown): Promise<ThreadWithMessages> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
   const { threadId: parsedThreadId } = GetThreadWithMessagesInput.parse(input);
 
   const thread = await db.query.threads.findFirst({
-    where: eq(threads.id, parsedThreadId),
+    where: and(eq(threads.id, parsedThreadId), eq(threads.userId, user.id)),
     with: { messages: { orderBy: [asc(messages.createdAt)], with: { attachments: true } } },
   });
   if (!thread) throw new Error("thread_not_found");

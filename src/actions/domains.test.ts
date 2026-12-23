@@ -8,10 +8,12 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { createDomain, getDomains } from "./domains";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { domains } from "@/db/schema";
 
 describe("domain actions", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
     await db.delete(domains);
   });

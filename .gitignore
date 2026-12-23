@@ -50,3 +50,7 @@ certs/
 # Agent instruction files, not project docs
 /CLAUDE.md
 /AGENTS.md
+
+# machine-specific setup with personal addresses
+/worker/setup.local.sh
+/worker/.wrangler/

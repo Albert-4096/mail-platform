@@ -29,6 +29,8 @@ const markThreadReadMock = vi.hoisted(() => vi.fn());
 const moveThreadMock = vi.hoisted(() => vi.fn());
 vi.mock("@/actions/thread-actions", () => ({ markThreadRead: markThreadReadMock, moveThread: moveThreadMock }));
 
+vi.mock("@/actions/people", () => ({ getMe: vi.fn().mockResolvedValue({ id: "admin", isAdmin: true }) }));
+
 import MailPage from "./page";
 
 describe("MailPage", () => {

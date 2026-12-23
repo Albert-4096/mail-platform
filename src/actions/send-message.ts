@@ -1,11 +1,12 @@
 "use server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { requireVerifiedSession } from "@/lib/require-session";
 import { db } from "@/db/client";
-import { messages, threads, addresses, domains, labels, messageLabels } from "@/db/schema";
+import { messages, threads, labels, messageLabels } from "@/db/schema";
 import { generateMessageId } from "@/lib/mail/message-id";
 import { parseAddressList } from "@/lib/mail/addresses";
+import { getSendingAddress } from "@/lib/mail/owners";
 import { sendEmailWithRetry } from "@/lib/resend";
 
 const MAX_ATTACHMENTS_BYTES = 40 * 1024 * 1024;
@@ -26,7 +27,7 @@ const ComposeInput = z.object({
 }).strict();
 
 export async function sendMessage(input: unknown): Promise<{ threadId: string; messageId: string }> {
-  await requireVerifiedSession();
+  const { user } = await requireVerifiedSession();
 
   const parsed = ComposeInput.parse(input);
 
@@ -41,19 +42,15 @@ export async function sendMessage(input: unknown): Promise<{ threadId: string; m
     throw new Error("attachments_too_large");
   }
 
-  const address = await db.query.addresses.findFirst({ where: eq(addresses.id, parsed.addressId) });
-  if (!address) throw new Error("unknown_address");
+  const address = await getSendingAddress(user.id, parsed.addressId);
 
-  const domain = await db.query.domains.findFirst({ where: eq(domains.id, address.domainId) });
-  if (!domain) throw new Error("unknown_domain");
-
-  const fromAddress = `${address.displayName} <${address.localPart}@${domain.hostname}>`;
-  const messageIdHeader = generateMessageId(domain.hostname);
+  const fromAddress = `${address.displayName} <${address.localPart}@${address.hostname}>`;
+  const messageIdHeader = generateMessageId(address.hostname);
   const toList = parseAddressList(parsed.to).map((a) => a.email);
   const ccList = parsed.cc ? parseAddressList(parsed.cc).map((a) => a.email) : [];
   const bccList = parsed.bcc ? parseAddressList(parsed.bcc).map((a) => a.email) : [];
 
-  const [thread] = await db.insert(threads).values({ subject: parsed.subject }).returning();
+  const [thread] = await db.insert(threads).values({ userId: user.id, subject: parsed.subject }).returning();
 
   const [message] = await db.insert(messages).values({
     threadId: thread!.id,
@@ -70,7 +67,7 @@ export async function sendMessage(input: unknown): Promise<{ threadId: string; m
     messageIdHeader,
   }).returning();
 
-  const sentLabel = await db.query.labels.findFirst({ where: eq(labels.name, "Sent") });
+  const sentLabel = await db.query.labels.findFirst({ where: and(eq(labels.name, "Sent"), eq(labels.isSystem, true)) });
   if (sentLabel) {
     await db.insert(messageLabels).values({ messageId: message!.id, labelId: sentLabel.id });
   }

@@ -8,11 +8,12 @@ vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers(
 import { auth } from "@/lib/auth";
 import { markThreadRead, moveThread } from "./thread-actions";
 import { db } from "@/db/client";
+import { seedUsers } from "@/test/seed-users";
 import { labels, messages, threads, messageLabels } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 async function seedThread(messageCount: number) {
-  const [thread] = await db.insert(threads).values({ subject: "Test" }).returning();
+  const [thread] = await db.insert(threads).values({ userId: "admin", subject: "Test" }).returning();
   const ids: string[] = [];
   for (let i = 0; i < messageCount; i++) {
     const [message] = await db.insert(messages).values({
@@ -27,6 +28,7 @@ async function seedThread(messageCount: number) {
 
 describe("thread actions", () => {
   beforeEach(async () => {
+    await seedUsers("admin");
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: "admin", twoFactorEnabled: true } } as never);
     await db.delete(threads);
     await db.delete(labels);

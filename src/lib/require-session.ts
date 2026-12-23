@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { getAdminUserId } from "@/lib/mail/owners";
 
 /**
  * Fail-closed session check used by every Server Action and Route Handler that
@@ -13,5 +14,12 @@ export async function requireVerifiedSession() {
   if (!session || !session.user.twoFactorEnabled) {
     throw new Error("unauthorized");
   }
+  return session;
+}
+
+/** For the shared configuration: domains, addresses and accounts. */
+export async function requireAdminSession() {
+  const session = await requireVerifiedSession();
+  if (session.user.id !== (await getAdminUserId())) throw new Error("forbidden");
   return session;
 }

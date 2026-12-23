@@ -31,6 +31,7 @@ export interface ComposeAddressOption {
   id: string;
   label: string;
   isDefault?: boolean;
+  canSend?: boolean;
 }
 
 export interface ComposeSendInput {
@@ -48,7 +49,8 @@ export interface ComposeModalProps {
   addresses: ComposeAddressOption[];
 }
 
-export function ComposeModal({ onSend, onClose, addresses }: ComposeModalProps) {
+export function ComposeModal({ onSend, onClose, addresses: allAddresses }: ComposeModalProps) {
+  const addresses = allAddresses.filter((a) => a.canSend !== false);
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
   const [addressId, setAddressId] = useState(

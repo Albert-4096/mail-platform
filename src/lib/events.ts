@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 
 export interface MailEvent {
   type: "new-message";
+  userId: string;
   threadId: string;
   messageId: string;
 }

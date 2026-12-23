@@ -13,6 +13,7 @@ import { useMailEvents } from "@/hooks/use-mail-events";
 import { sendMessage } from "@/actions/send-message";
 import { createLabel } from "@/actions/labels";
 import { replyOrForward } from "@/actions/reply-or-forward";
+import { getMe } from "@/actions/people";
 import { markThreadRead, moveThread } from "@/actions/thread-actions";
 import {
   getAddresses,
@@ -44,6 +45,7 @@ export default function MailPage() {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [activeThreadMessages, setActiveThreadMessages] = useState<ThreadMessageDetail[]>([]);
   const [addresses, setAddresses] = useState<(ComposeAddressOption & { displayName: string })[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [composing, setComposing] = useState(false);
   const [replyForwardMode, setReplyForwardMode] = useState<ReplyForwardMode | null>(null);
   const [addressFilter, setAddressFilter] = useState("all");
@@ -83,10 +85,24 @@ export default function MailPage() {
           id: a.id,
           label: `${a.localPart}@${a.hostname}`,
           isDefault: a.isDefault,
+          canSend: a.canSend,
           displayName: a.displayName,
         })),
       );
     });
+    void getMe().then((me) => setIsAdmin(me.isAdmin));
+  }, []);
+
+  // A tapped notification opens /mail?thread=<id>.
+  useEffect(() => {
+    const threadId = new URLSearchParams(window.location.search).get("thread");
+    if (!threadId) return;
+    window.history.replaceState(null, "", "/mail");
+    getThreadWithMessages({ threadId }).then((thread) => {
+      setActiveThreadId(threadId);
+      setActiveThreadMessages(thread.messages);
+      return markThreadRead({ threadId });
+    }).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -145,6 +161,12 @@ export default function MailPage() {
 
   const lastMessage = activeThreadMessages.at(-1);
   const primaryAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
+  // A reply comes from the address the message arrived at, when it can still send.
+  const recipients = [...(lastMessage?.toAddresses ?? []), ...(lastMessage?.ccAddresses ?? []), lastMessage?.fromAddress ?? ""]
+    .map((raw) => parseMailbox(raw).email.toLowerCase());
+  const sendable = addresses.filter((a) => a.canSend !== false);
+  const arrivedAt = sendable.find((a) => recipients.includes(a.label.toLowerCase()));
+  const replyAddresses = arrivedAt ? sendable.map((a) => ({ ...a, isDefault: a === arrivedAt })) : sendable;
   const activeLabel = labels.find((l) => l.id === activeLabelId);
   const activeThread = threads.find((t) => t.id === activeThreadId);
   const moveTargets = (["Archive", "Trash"] as const).filter((t) => t !== activeLabel?.name);
@@ -239,6 +261,7 @@ export default function MailPage() {
         addresses={addresses}
         addressFilter={addressFilter}
         onSelectAddressFilter={handleSelectAddressFilter}
+        showUnassigned={isAdmin}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onShowShortcuts={() => setShowShortcuts(true)}
@@ -412,7 +435,7 @@ export default function MailPage() {
       {replyForwardMode && lastMessage && (
         <ReplyForwardModal
           mode={replyForwardMode}
-          addresses={addresses}
+          addresses={replyAddresses}
           parentMessage={{
             fromAddress: lastMessage.fromAddress,
             createdAt: lastMessage.createdAt,

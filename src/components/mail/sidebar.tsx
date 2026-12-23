@@ -27,6 +27,8 @@ export interface SidebarProps {
   addresses: SidebarAddressOption[];
   addressFilter: string;
   onSelectAddressFilter: (value: string) => void;
+  // Mail to unregistered addresses goes to the admin, so only the admin has it.
+  showUnassigned?: boolean;
   open?: boolean;
   onClose?: () => void;
   onShowShortcuts?: () => void;
@@ -58,7 +60,7 @@ function SpaceBadge({ text, hue }: { text: string; hue: number | null }) {
 
 export function Sidebar({
   labels, activeLabelId, onSelectLabel, onCompose, onCreateLabel, accountLabel, accountName,
-  addresses, addressFilter, onSelectAddressFilter, open = false, onClose, onShowShortcuts,
+  addresses, addressFilter, onSelectAddressFilter, showUnassigned = true, open = false, onClose, onShowShortcuts,
 }: SidebarProps) {
   const [newLabelName, setNewLabelName] = useState("");
   const [addingLabel, setAddingLabel] = useState(false);
@@ -75,7 +77,7 @@ export function Sidebar({
   const spaces = [
     { id: "all", label: "All addresses", badge: "A", hue: null },
     ...addresses.map((a) => ({ id: a.id, label: a.label, badge: a.label.charAt(0).toUpperCase(), hue: avatarHue(a.label) })),
-    { id: "unassigned", label: "Unassigned", badge: "?", hue: 30 },
+    ...(showUnassigned ? [{ id: "unassigned", label: "Unassigned", badge: "?", hue: 30 }] : []),
   ];
 
   const itemClass = (active: boolean) => cn(

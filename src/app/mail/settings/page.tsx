@@ -9,8 +9,17 @@ import { Select } from "@/components/ui/select";
 import { createDomain, getDomains, type DomainSummary } from "@/actions/domains";
 import { createAddress } from "@/actions/addresses";
 import { getAddresses, type AddressOption } from "@/actions/mail-queries";
+import { createSignInLink, getMe, getPeople, invitePerson, type PersonSummary } from "@/actions/people";
+import { PushToggle } from "@/components/push-toggle";
 
 export default function MailSettingsPage() {
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [people, setPeople] = useState<PersonSummary[]>([]);
+  const [personName, setPersonName] = useState("");
+  const [personEmail, setPersonEmail] = useState("");
+  const [personError, setPersonError] = useState<string | null>(null);
+  const [signInLink, setSignInLink] = useState<{ name: string; link: string } | null>(null);
+
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [addresses, setAddresses] = useState<AddressOption[]>([]);
 
@@ -21,11 +30,17 @@ export default function MailSettingsPage() {
   const [addressDomainId, setAddressDomainId] = useState("");
   const [addressLocalPart, setAddressLocalPart] = useState("");
   const [addressDisplayName, setAddressDisplayName] = useState("");
+  const [addressUserId, setAddressUserId] = useState("");
   const [addressIsDefault, setAddressIsDefault] = useState(false);
   const [addressError, setAddressError] = useState<string | null>(null);
 
   useEffect(() => {
-    void getDomains().then(setDomains);
+    void getMe().then((me) => {
+      if (!me.isAdmin) return;
+      setIsAdmin(true);
+      void getDomains().then(setDomains);
+      void getPeople().then(setPeople);
+    });
   }, []);
 
   useEffect(() => {
@@ -35,6 +50,26 @@ export default function MailSettingsPage() {
   // Falls back to the first domain once the list has loaded, without a
   // setState-in-effect that would cascade the two loads above together.
   const selectedDomainId = addressDomainId || domains[0]?.id || "";
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setPersonError(null);
+    try {
+      const name = personName.trim();
+      const { link } = await invitePerson({ name, email: personEmail.trim() });
+      setSignInLink({ name, link });
+      setPersonName("");
+      setPersonEmail("");
+      setPeople(await getPeople());
+    } catch {
+      setPersonError("Could not add this person. Check that the email is not already in use.");
+    }
+  }
+
+  async function handleNewLink(person: PersonSummary) {
+    const { link } = await createSignInLink({ userId: person.id });
+    setSignInLink({ name: person.name, link });
+  }
 
   async function handleAddDomain(e: React.FormEvent) {
     e.preventDefault();
@@ -60,11 +95,13 @@ export default function MailSettingsPage() {
         localPart,
         displayName: addressDisplayName.trim() || localPart,
         isDefault: addressIsDefault,
+        userId: addressUserId || undefined,
       });
       setAddressLocalPart("");
       setAddressDisplayName("");
       setAddressIsDefault(false);
       setAddresses(await getAddresses());
+      setPeople(await getPeople());
     } catch (err) {
       setAddressError(err instanceof Error ? err.message : "Failed to add address.");
     }
@@ -81,6 +118,48 @@ export default function MailSettingsPage() {
 
       <div className="grid max-w-3xl gap-6 md:grid-cols-2">
         <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <h2 className="text-sm font-semibold">Notifications</h2>
+          <PushToggle />
+        </section>
+
+        {isAdmin && <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <h2 className="text-sm font-semibold">People</h2>
+          <ul className="divide-y divide-border text-sm">
+            {people.map((p, i) => (
+              <li key={p.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-foreground">{p.name}</span>
+                  <span className="block truncate text-muted-foreground">{p.email}{!p.isActive && " · not signed in yet"}</span>
+                  <span className="block text-xs break-words text-muted-foreground">{p.addresses.join(", ")}</span>
+                </span>
+                {i > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => void handleNewLink(p)}>New sign-in link</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {signInLink && (
+            <div role="status" className="space-y-2 rounded-lg bg-muted p-3 text-sm">
+              <p>Send this link to {signInLink.name}. It works once, for 7 days, and sets a new password and authenticator.</p>
+              <p className="font-mono text-xs break-all select-all">{signInLink.link}</p>
+              <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(signInLink.link)}>Copy link</Button>
+            </div>
+          )}
+          <form onSubmit={(e) => void handleInvite(e)} aria-label="Add person" className="space-y-3 border-t border-border pt-4">
+            <div className="space-y-2">
+              <Label htmlFor="person-name">Name</Label>
+              <Input id="person-name" value={personName} onChange={(e) => setPersonName(e.target.value)} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="person-email">Email they sign in with</Label>
+              <Input id="person-email" type="email" value={personEmail} onChange={(e) => setPersonEmail(e.target.value)} required />
+            </div>
+            {personError && <p role="alert" className="text-sm text-destructive">{personError}</p>}
+            <Button type="submit" size="sm">Add person</Button>
+          </form>
+        </section>}
+
+        {isAdmin && <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-sm font-semibold">Domains</h2>
           <ul className="divide-y divide-border text-sm">
             {domains.map((d) => (
@@ -115,7 +194,7 @@ export default function MailSettingsPage() {
             {domainError && <p role="alert" className="text-sm text-destructive">{domainError}</p>}
             <Button type="submit" size="sm">Add domain</Button>
           </form>
-        </section>
+        </section>}
 
         <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-sm font-semibold">Addresses</h2>
@@ -132,7 +211,7 @@ export default function MailSettingsPage() {
               </li>
             ))}
           </ul>
-          <form onSubmit={(e) => void handleAddAddress(e)} aria-label="Add address" className="space-y-3 border-t border-border pt-4">
+          {isAdmin && <form onSubmit={(e) => void handleAddAddress(e)} aria-label="Add address" className="space-y-3 border-t border-border pt-4">
             <div className="space-y-2">
               <Label htmlFor="address-domain">Domain</Label>
               <Select
@@ -149,6 +228,16 @@ export default function MailSettingsPage() {
                 ))}
               </Select>
             </div>
+            {people.length > 1 && (
+              <div className="space-y-2">
+                <Label htmlFor="address-user">Whose mailbox</Label>
+                <Select id="address-user" value={addressUserId} onChange={(e) => setAddressUserId(e.target.value)} className="h-10">
+                  {people.map((p, i) => (
+                    <option key={p.id} value={i === 0 ? "" : p.id}>{p.name}</option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="local-part">Local part</Label>
               <Input
@@ -180,7 +269,7 @@ export default function MailSettingsPage() {
             </label>
             {addressError && <p role="alert" className="text-sm text-destructive">{addressError}</p>}
             <Button type="submit" size="sm" disabled={!selectedDomainId}>Add address</Button>
-          </form>
+          </form>}
         </section>
       </div>
     </div>

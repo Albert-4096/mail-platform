@@ -1,7 +1,7 @@
 "use server";
 import { z } from "zod";
 import { asc } from "drizzle-orm";
-import { requireVerifiedSession } from "@/lib/require-session";
+import { requireAdminSession } from "@/lib/require-session";
 import { db } from "@/db/client";
 import { domains } from "@/db/schema";
 
@@ -21,7 +21,7 @@ export interface DomainSummary {
 // Only records a hostname you've already verified for receiving in Resend
 // (MX records etc.) — this app never talks to Resend's domain API.
 export async function createDomain(input: unknown): Promise<DomainSummary> {
-  await requireVerifiedSession();
+  await requireAdminSession();
   const parsed = CreateDomainInput.parse(input);
 
   try {
@@ -39,7 +39,7 @@ export async function createDomain(input: unknown): Promise<DomainSummary> {
 }
 
 export async function getDomains(): Promise<DomainSummary[]> {
-  await requireVerifiedSession();
+  await requireAdminSession();
   const rows = await db.query.domains.findMany({ orderBy: [asc(domains.createdAt)] });
   return rows.map((d) => ({ id: d.id, hostname: d.hostname, displayName: d.displayName }));
 }
