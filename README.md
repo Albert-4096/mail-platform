@@ -1,7 +1,8 @@
 # Mail Platform
 
-A self-hosted, single-user mail platform (Next.js, Postgres, Better Auth with
-TOTP, Resend for send/receive).
+A self-hosted mail platform with one mailbox per user, installable as an app
+(Next.js, Postgres, Better Auth with TOTP, Resend for sending, Resend or a
+Cloudflare Worker for receiving).
 
 ## Prerequisites
 
