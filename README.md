@@ -105,3 +105,5 @@ recovery for a lost password or authenticator.
 posts the raw message to `/api/inbound`. Set `INBOUND_SECRET` in `.env` and as a
 Worker secret, set the Worker secret `FORWARDS` (JSON, see `worker/src/index.js`),
 deploy it, and point the domain's Email Routing catch-all rule at `mail-inbound`.
+
+Made by [Albert Gabor](https://alberyt.xyz/).
